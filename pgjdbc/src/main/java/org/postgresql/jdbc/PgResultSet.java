@@ -2276,6 +2276,10 @@ public class PgResultSet implements ResultSet, PGRefCursorResultSet {
       throw new PSQLException(GT.tr("Fetch size must be a value greater than or equal to 0."),
           PSQLState.INVALID_PARAMETER_VALUE);
     }
+    // ignore request to set fetchSize to 0 if it is currently > 0
+    if (fetchSize > 0 && rows == 0) {
+      return;
+    }
     fetchSize = rows;
   }
 
