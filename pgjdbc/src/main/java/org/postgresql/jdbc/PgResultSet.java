@@ -2419,9 +2419,7 @@ public class PgResultSet implements ResultSet, PGRefCursorResultSet {
       cursor.close();
       cursor = null;
     }
-    if (fetchSize > 0) {
-      closeRefCursor();
-    }
+    closeRefCursor();
   }
 
   /**
