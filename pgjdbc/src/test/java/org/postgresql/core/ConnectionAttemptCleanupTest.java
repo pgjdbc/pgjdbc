@@ -62,13 +62,14 @@ class ConnectionAttemptCleanupTest {
 
   @Test
   void anErrorAfterTheStreamIsOpenClosesTheSocket() {
-    InjectedError error = new InjectedError("setKeepAlive failed");
-    // The PGStream constructor does not set keep-alive, so the first call
-    // comes from tryConnect, after the stream is open.
+    InjectedError error = new InjectedError("first read failed");
+    // The PGStream constructor reads nothing, so the first read comes from
+    // tryConnect, after the stream is open.
     Supplier<Socket> sockets = () -> new CountingSocket(new byte[0]) {
       @Override
-      public void setKeepAlive(boolean on) {
-        throw error;
+      public InputStream getInputStream() {
+        return new FailingAtEndOfScript(new byte[0], error,
+            new AtomicInteger());
       }
     };
 
@@ -106,15 +107,16 @@ class ConnectionAttemptCleanupTest {
     List<SocketException> failures = new ArrayList<>();
     List<UncheckedIOException> closeFailures = new ArrayList<>();
     Supplier<Socket> sockets = () -> {
-      SocketException failure = new SocketException("setKeepAlive failed");
+      SocketException failure = new SocketException("first read failed");
       UncheckedIOException closeFailure =
           new UncheckedIOException(new IOException("close failed"));
       failures.add(failure);
       closeFailures.add(closeFailure);
       return new CannedSocketFactory.CannedSocket(new byte[0]) {
         @Override
-        public void setKeepAlive(boolean on) throws SocketException {
-          throw failure;
+        public InputStream getInputStream() {
+          return new FailingAtEndOfScript(new byte[0], failure,
+              new AtomicInteger());
         }
 
         @Override
