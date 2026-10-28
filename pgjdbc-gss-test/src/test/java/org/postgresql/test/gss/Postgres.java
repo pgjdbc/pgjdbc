@@ -92,10 +92,6 @@ class Postgres {
     writePgConf("krb_server_keyfile = '" + location + "'");
   }
 
-  void enableGss(String hostAddress, String mode) throws IOException {
-    writePgHba(mode + " all all " + hostAddress + "/32 gss map=mymap");
-  }
-
   void enableMyMap(String realm) throws IOException {
     writePgIdent("mymap  /^(.*)@" + realm + "$  \\1");
   }
