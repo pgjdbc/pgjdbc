@@ -175,6 +175,31 @@ public class PGPropertyTest {
     assertSame(dataSource.getAutosave(),AutoSave.CONSERVATIVE);
   }
 
+  @Test
+  public void testSecondUrlOverwritesFirstUrl() throws Exception {
+    PGSimpleDataSource dataSource = new PGSimpleDataSource();
+    dataSource.setURL("jdbc:postgresql://dev/db?sslmode=disable");
+    dataSource.setURL("jdbc:postgresql://prod/db?sslmode=verify-full");
+    assertEquals("prod", dataSource.getServerNames()[0]);
+    assertEquals("verify-full", dataSource.getSslMode());
+  }
+
+  @Test
+  public void testUrlOverwritesSetter() throws Exception {
+    PGSimpleDataSource dataSource = new PGSimpleDataSource();
+    dataSource.setSslMode("disable");
+    dataSource.setURL("jdbc:postgresql://prod/db?sslmode=verify-full");
+    assertEquals("verify-full", dataSource.getSslMode());
+  }
+
+  @Test
+  public void testUrlDoesNotStoreDefaults() throws Exception {
+    PGSimpleDataSource dataSource = new PGSimpleDataSource();
+    dataSource.setURL("jdbc:postgresql://prod/db");
+    dataSource.setURL("jdbc:postgresql://prod/db?gssEncMode=require");
+    assertEquals("require", dataSource.getGssEncMode());
+  }
+
   /**
    * Test that {@link PGProperty#isPresent(Properties)} returns a correct result in all cases.
    */
