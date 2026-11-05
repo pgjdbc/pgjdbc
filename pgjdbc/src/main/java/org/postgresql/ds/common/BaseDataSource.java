@@ -1541,6 +1541,10 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
     Properties p = Driver.parseURL(url, null);
 
     if (p == null) {
+      if (!url.startsWith("jdbc:postgresql:")) {
+        throw new IllegalArgumentException(
+            GT.tr("URL invalid: it does not start with jdbc:postgresql:"));
+      }
       String maskedUrl = JdbcUrlMasker.maskUserSuppliedUrl(url);
       if (JdbcUrlMasker.findUserInfoEnd(url) != -1) {
         throw new IllegalArgumentException(
