@@ -113,10 +113,11 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
   }
 
   /**
-   * Returns {@link #getUrl()} with the value of every credential masked, for logging.
+   * Returns {@link #getUrl()} with every credential masked, for logging. The server name may hold
+   * {@code user:password@}, and the database name a password that {@link #getUrl()} encodes.
    */
   private String getMaskedUrl() {
-    return JdbcUrlMasker.maskSensitiveValues(getUrl());
+    return JdbcUrlMasker.maskUserSuppliedUrl(getUrl());
   }
 
   /**
@@ -1540,8 +1541,13 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
     Properties p = Driver.parseURL(url, null);
 
     if (p == null) {
-      throw new IllegalArgumentException(
-          GT.tr("URL invalid {0}", JdbcUrlMasker.maskSensitiveValues(url)));
+      String maskedUrl = JdbcUrlMasker.maskUserSuppliedUrl(url);
+      if (JdbcUrlMasker.findUserInfoEnd(url) != -1) {
+        throw new IllegalArgumentException(
+            GT.tr("URL invalid {0}: user:password@ before the host is not supported; use the user"
+                + " and password parameters instead", maskedUrl));
+      }
+      throw new IllegalArgumentException(GT.tr("URL invalid {0}", maskedUrl));
     }
     // setProperty ignores null, so a property that the URL does not set keeps its value.
     for (PGProperty property : PGProperty.values()) {

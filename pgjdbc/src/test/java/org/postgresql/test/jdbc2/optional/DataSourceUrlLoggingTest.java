@@ -7,6 +7,7 @@ package org.postgresql.test.jdbc2.optional;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,9 +20,12 @@ import org.postgresql.util.TestLogHandler;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -91,5 +95,68 @@ class DataSourceUrlLoggingTest {
     assertEquals(1, messages.size(), () -> "Expected one record, but got " + messages);
     assertTrue(messages.get(0).startsWith(expectedPrefix),
         () -> "Expected the record to start with " + expectedPrefix + ", but got " + messages.get(0));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "jdbc:postgresql://alice:secret@db:5432/app",
+      "jdbc:postgresql://alice:sec?ret@db:5432/app",
+  })
+  void setUrlMasksUserInfoInItsError(String url) {
+    // parseURL logs why it refuses the URL; keep the WARNING off the console
+    TestLogHandler.recordFineMessages(Driver.class, () -> {
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+          () -> new PGSimpleDataSource().setURL(url));
+      assertEquals(
+          GT.tr("URL invalid {0}: user:password@ before the host is not supported; use the user"
+              + " and password parameters instead", "jdbc:postgresql://***@db:5432/app"),
+          e.getMessage());
+    });
+  }
+
+  /** libpq ends the user info at the first "/", so the URL is refused for too many "/". */
+  @Test
+  void setUrlMasksSlashInPasswordInItsError() {
+    // parseURL logs why it refuses the URL; keep the WARNING off the console
+    TestLogHandler.recordFineMessages(Driver.class, () -> {
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+          () -> new PGSimpleDataSource().setURL("jdbc:postgresql://alice:sec/ret@db:5432/app"));
+      assertEquals(GT.tr("URL invalid {0}", "jdbc:postgresql://***@db:5432/app"), e.getMessage());
+    });
+  }
+
+  /** getUrl() encodes the "@" of the database name, which the driver decodes back. */
+  @Test
+  void getConnectionMasksAtSignInDatabaseName() throws Exception {
+    PGSimpleDataSource dataSource = new PGSimpleDataSource();
+    dataSource.setServerNames(new String[]{"127.0.0.1"});
+    dataSource.setPortNumbers(new int[]{TestUtil.getClosedLoopbackPort()});
+    dataSource.setDatabaseName("SXpw@db");
+
+    List<String> messages = TestLogHandler.recordFineMessages(BaseDataSource.class,
+        () -> assertThrows(SQLException.class, dataSource::getConnection));
+
+    assertEquals(1, messages.size(), () -> "Expected one record, but got " + messages);
+    assertTrue(messages.get(0).contains(" at jdbc:postgresql://***%40db"), messages.get(0));
+    assertFalse(messages.get(0).contains("SXpw"), messages.get(0));
+  }
+
+  /** A server name may hold user:password@, which the driver refuses. */
+  @Test
+  void getConnectionMasksUserInfoInServerName() throws Exception {
+    PGSimpleDataSource dataSource = new PGSimpleDataSource();
+    dataSource.setServerNames(new String[]{"alice:s3cret@127.0.0.1"});
+    dataSource.setPortNumbers(new int[]{TestUtil.getClosedLoopbackPort()});
+    dataSource.setDatabaseName("app");
+
+    List<String> messages = new ArrayList<>();
+    // The driver logs why it refuses the URL; keep the WARNING off the console
+    TestLogHandler.recordFineMessages(Driver.class,
+        () -> messages.addAll(TestLogHandler.recordFineMessages(BaseDataSource.class,
+            () -> assertThrows(SQLException.class, dataSource::getConnection))));
+
+    assertEquals(1, messages.size(), () -> "Expected one record, but got " + messages);
+    assertTrue(messages.get(0).contains(" at jdbc:postgresql://***@127.0.0.1:"), messages.get(0));
+    assertFalse(messages.get(0).contains("s3cret"), messages.get(0));
   }
 }
