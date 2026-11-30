@@ -63,11 +63,12 @@ public class BlobInputStream extends InputStream {
   private long markPosition = -1;
 
   /**
-   * Whether the server offset may differ from {@link #absolutePosition}. A server call can move the
-   * offset and still fail: the server checks for a cancel request only after a fast-path function
-   * returns, and a rollback to a savepoint keeps a large object opened before it open at the moved
-   * offset. Set before each call that moves the offset and cleared when the call succeeds; while it
-   * is set, the next call that reads from the server first seeks back to {@link #absolutePosition}.
+   * Whether the server offset is unknown because a call that moves it failed. The server checks
+   * for a cancel request only after a fast-path function returns, so a call can move the offset
+   * and still fail, and a rollback to a savepoint keeps a large object that was opened before the
+   * savepoint open at the moved offset. Set before each call that moves the offset and cleared
+   * when the call succeeds; while it is set, the next call that reads from the server first seeks
+   * back to {@link #absolutePosition}.
    */
   private boolean serverPositionUnknown;
 
@@ -248,6 +249,8 @@ public class BlobInputStream extends InputStream {
           }
           serverPositionUnknown = false;
         } catch (SQLException ex) {
+          // The caller gets no count when we throw, so put the stream back where this call started.
+          absolutePosition -= bytesCopied;
           throw new IOException(
               GT.tr("Can not read data from large object {0}, position: {1}, buffer size: {2}",
                   lo.getLongOID(), absolutePosition, len),
@@ -335,13 +338,7 @@ public class BlobInputStream extends InputStream {
       // Invalidate the buffer first, so a failed seek cannot leave stale data behind
       buffer = null;
       try {
-        serverPositionUnknown = true;
-        if (markPosition <= Integer.MAX_VALUE) {
-          lo.seek((int) markPosition);
-        } else {
-          lo.seek64(markPosition, LargeObject.SEEK_SET);
-        }
-        serverPositionUnknown = false;
+        seekServer(lo, markPosition);
         absolutePosition = markPosition;
       } catch (SQLException e) {
         throw new IOException(
@@ -409,13 +406,7 @@ public class BlobInputStream extends InputStream {
       } else {
         buffer = null;
         try {
-          serverPositionUnknown = true;
-          if (targetPosition <= Integer.MAX_VALUE) {
-            lo.seek((int) targetPosition, LargeObject.SEEK_SET);
-          } else {
-            lo.seek64(targetPosition, LargeObject.SEEK_SET);
-          }
-          serverPositionUnknown = false;
+          seekServer(lo, targetPosition);
         } catch (SQLException e) {
           throw new IOException(
               GT.tr("Can not skip stream for large object {0} by {1} (currently @{2})",
@@ -429,6 +420,24 @@ public class BlobInputStream extends InputStream {
   }
 
   /**
+   * Seeks the server offset to {@code position}. The flag is set before the call and cleared
+   * when it succeeds, so a failed seek leaves the next call to try again.
+   *
+   * @param lo the large object
+   * @param position the absolute offset to seek to
+   * @throws SQLException if the seek fails
+   */
+  private void seekServer(LargeObject lo, long position) throws SQLException {
+    serverPositionUnknown = true;
+    if (position <= Integer.MAX_VALUE) {
+      lo.seek((int) position, LargeObject.SEEK_SET);
+    } else {
+      lo.seek64(position, LargeObject.SEEK_SET);
+    }
+    serverPositionUnknown = false;
+  }
+
+  /**
    * Seeks the server offset back to {@link #absolutePosition} if a failed call may have moved it.
    *
    * @param lo the large object
@@ -438,12 +447,7 @@ public class BlobInputStream extends InputStream {
     if (!serverPositionUnknown) {
       return;
     }
-    if (absolutePosition <= Integer.MAX_VALUE) {
-      lo.seek((int) absolutePosition, LargeObject.SEEK_SET);
-    } else {
-      lo.seek64(absolutePosition, LargeObject.SEEK_SET);
-    }
-    serverPositionUnknown = false;
+    seekServer(lo, absolutePosition);
   }
 
   private LargeObject getLo() throws IOException {
