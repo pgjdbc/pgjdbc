@@ -63,6 +63,15 @@ public class BlobInputStream extends InputStream {
   private long markPosition = -1;
 
   /**
+   * Whether the server offset may differ from {@link #absolutePosition}. A server call can move the
+   * offset and still fail: the server checks for a cancel request only after a fast-path function
+   * returns, and a rollback to a savepoint keeps a large object opened before it open at the moved
+   * offset. Set before each call that moves the offset and cleared when the call succeeds; while it
+   * is set, the next call that reads from the server first seeks back to {@link #absolutePosition}.
+   */
+  private boolean serverPositionUnknown;
+
+  /**
    * The limit, relative to the initial position. Resolved to an absolute value in {@link #getLo()}.
    */
   private long limit;
@@ -117,8 +126,12 @@ public class BlobInputStream extends InputStream {
         // Note: lo.read(...) does not support "fetching the response into the user-provided buffer"
         // See https://github.com/pgjdbc/pgjdbc/issues/3043
         int nextBufferSize = getNextBufferSize(1);
-        buffer = lo.read(nextBufferSize);
+        buffer = null;
         bufferPosition = 0;
+        syncServerPosition(lo);
+        serverPositionUnknown = true;
+        buffer = lo.read(nextBufferSize);
+        serverPositionUnknown = false;
 
         if (buffer.length == 0) {
           // The lob does not produce any more data, so we are at the end of the stream
@@ -211,6 +224,8 @@ public class BlobInputStream extends InputStream {
         bufferPosition = 0;
         int bytesRead;
         try {
+          syncServerPosition(lo);
+          serverPositionUnknown = true;
           if (len >= nextBufferSize) {
             // Read directly into the user's buffer
             bytesRead = lo.read(dest, off, len);
@@ -231,6 +246,7 @@ public class BlobInputStream extends InputStream {
               bufferPosition = bytesRead;
             }
           }
+          serverPositionUnknown = false;
         } catch (SQLException ex) {
           throw new IOException(
               GT.tr("Can not read data from large object {0}, position: {1}, buffer size: {2}",
@@ -319,11 +335,13 @@ public class BlobInputStream extends InputStream {
       // Invalidate the buffer first, so a failed seek cannot leave stale data behind
       buffer = null;
       try {
+        serverPositionUnknown = true;
         if (markPosition <= Integer.MAX_VALUE) {
           lo.seek((int) markPosition);
         } else {
           lo.seek64(markPosition, LargeObject.SEEK_SET);
         }
+        serverPositionUnknown = false;
         absolutePosition = markPosition;
       } catch (SQLException e) {
         throw new IOException(
@@ -391,11 +409,13 @@ public class BlobInputStream extends InputStream {
       } else {
         buffer = null;
         try {
+          serverPositionUnknown = true;
           if (targetPosition <= Integer.MAX_VALUE) {
             lo.seek((int) targetPosition, LargeObject.SEEK_SET);
           } else {
             lo.seek64(targetPosition, LargeObject.SEEK_SET);
           }
+          serverPositionUnknown = false;
         } catch (SQLException e) {
           throw new IOException(
               GT.tr("Can not skip stream for large object {0} by {1} (currently @{2})",
@@ -406,6 +426,24 @@ public class BlobInputStream extends InputStream {
       absolutePosition = targetPosition;
       return skipped;
     }
+  }
+
+  /**
+   * Seeks the server offset back to {@link #absolutePosition} if a failed call may have moved it.
+   *
+   * @param lo the large object
+   * @throws SQLException if the seek fails, in which case the next call tries again
+   */
+  private void syncServerPosition(LargeObject lo) throws SQLException {
+    if (!serverPositionUnknown) {
+      return;
+    }
+    if (absolutePosition <= Integer.MAX_VALUE) {
+      lo.seek((int) absolutePosition, LargeObject.SEEK_SET);
+    } else {
+      lo.seek64(absolutePosition, LargeObject.SEEK_SET);
+    }
+    serverPositionUnknown = false;
   }
 
   private LargeObject getLo() throws IOException {

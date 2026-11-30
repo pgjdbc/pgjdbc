@@ -14,10 +14,12 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import org.postgresql.PGConnection;
 import org.postgresql.core.ServerVersion;
+import org.postgresql.fastpath.Fastpath;
 import org.postgresql.largeobject.LargeObject;
 import org.postgresql.largeobject.LargeObjectManager;
 import org.postgresql.test.TestUtil;
 import org.postgresql.test.annotations.EnabledForServerVersionRange;
+import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
 
 import org.junit.jupiter.api.AfterAll;
@@ -38,6 +40,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.sql.Statement;
 import java.sql.Types;
 import java.util.Arrays;
@@ -382,6 +385,138 @@ class BlobTest {
       assertEquals(1, bis.read());
       assertEquals(64 * 1024L, bis.skip(64 * 1024));
       assertEquals(65, bis.read());
+    }
+  }
+
+  /**
+   * A large object whose next call runs on the server and then fails, as a call does when a
+   * cancel request arrives after the server ran the function: the server checks for interrupts
+   * only after a fast-path function returns, so {@code loread} or {@code lo_lseek64} has already
+   * moved the descriptor's offset when the call reports the cancellation.
+   */
+  private static final class CancelledAfterRunLargeObject extends LargeObject {
+    private boolean cancelNextCall;
+
+    CancelledAfterRunLargeObject(Fastpath fp, long oid) throws SQLException {
+      super(fp, oid, LargeObjectManager.READ);
+    }
+
+    void cancelNextCall() {
+      cancelNextCall = true;
+    }
+
+    private void cancelIfRequested() throws SQLException {
+      if (cancelNextCall) {
+        cancelNextCall = false;
+        throw new PSQLException("canceling statement due to user request", PSQLState.QUERY_CANCELED);
+      }
+    }
+
+    @Override
+    public byte[] read(int len) throws SQLException {
+      byte[] result = super.read(len);
+      cancelIfRequested();
+      return result;
+    }
+
+    @Override
+    public int read(byte[] buf, int off, int len) throws SQLException {
+      int result = super.read(buf, off, len);
+      cancelIfRequested();
+      return result;
+    }
+
+    @Override
+    public void seek(int pos, int ref) throws SQLException {
+      super.seek(pos, ref);
+      cancelIfRequested();
+    }
+
+    @Override
+    public void seek64(long pos, int ref) throws SQLException {
+      super.seek64(pos, ref);
+      cancelIfRequested();
+    }
+  }
+
+  /**
+   * After a call that moved the server offset and then failed, and a rollback to a savepoint,
+   * which keeps a large object opened before the savepoint open at the moved offset, the stream
+   * must read from the position it reports, not from where the failed call left the server.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"read()", "read(small buffer)", "read(large buffer)", "skip", "reset"})
+  void readsFromItsPositionAfterAFailedCallAndARollbackToSavepoint(String failingCall)
+      throws Exception {
+    long loid = createMediumLargeObject();
+    Fastpath fastpath = ((PGConnection) con).getFastpathAPI();
+
+    try (CancelledAfterRunLargeObject blob = new CancelledAfterRunLargeObject(fastpath, loid)) {
+      InputStream bis = blob.getInputStream();
+      Savepoint savepoint = con.setSavepoint();
+      // Move to the second 1024-byte block, whose bytes are all 1
+      assertEquals(1024L, bis.skip(1024));
+
+      blob.cancelNextCall();
+      IOException e = assertThrows(IOException.class, () -> {
+        switch (failingCall) {
+          case "read()":
+            bis.read();
+            break;
+          case "read(small buffer)":
+            bis.read(new byte[16]);
+            break;
+          case "read(large buffer)":
+            bis.read(new byte[80 * 1024]);
+            break;
+          case "skip":
+            bis.skip(2048);
+            break;
+          case "reset":
+            bis.reset();
+            break;
+          default:
+            throw new IllegalArgumentException(failingCall);
+        }
+      });
+      assertEquals(PSQLState.QUERY_CANCELED.getState(),
+          ((SQLException) e.getCause()).getSQLState());
+      con.rollback(savepoint);
+
+      assertEquals(1, bis.read(), "the byte at offset 1024, where the stream was before the failed "
+          + failingCall);
+      byte[] rest = new byte[1023];
+      assertEquals(1023, bis.read(rest));
+      byte[] expected = new byte[1023];
+      Arrays.fill(expected, (byte) 1);
+      assertArrayEquals(expected, rest);
+      assertEquals(2, bis.read(), "the byte at offset 2048");
+    }
+  }
+
+  /**
+   * A call made while the transaction is aborted fails without running on the server. The stream
+   * keeps failing until the transaction is rolled back to the savepoint, then reads from where it
+   * was.
+   */
+  @Test
+  void readsFromItsPositionAfterCallsInAnAbortedTransaction() throws Exception {
+    long loid = createMediumLargeObject();
+    LargeObjectManager lom = ((PGConnection) con).getLargeObjectAPI();
+
+    try (LargeObject blob = lom.open(loid, LargeObjectManager.READ)) {
+      InputStream bis = blob.getInputStream();
+      Savepoint savepoint = con.setSavepoint();
+      assertEquals(1024L, bis.skip(1024));
+      try (Statement stmt = con.createStatement()) {
+        assertThrows(SQLException.class, () -> stmt.execute("SELECT 1/0"));
+      }
+
+      assertThrows(IOException.class, bis::read);
+      assertThrows(IOException.class, bis::read);
+      con.rollback(savepoint);
+
+      assertEquals(1, bis.read());
     }
   }
 
