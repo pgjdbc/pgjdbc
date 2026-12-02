@@ -6,6 +6,7 @@
 package org.postgresql.test.jdbc2;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -14,10 +15,14 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import org.postgresql.PGConnection;
 import org.postgresql.core.ServerVersion;
+import org.postgresql.fastpath.Fastpath;
+import org.postgresql.largeobject.BlobOutputStream;
 import org.postgresql.largeobject.LargeObject;
 import org.postgresql.largeobject.LargeObjectManager;
 import org.postgresql.test.TestUtil;
 import org.postgresql.test.annotations.EnabledForServerVersionRange;
+import org.postgresql.util.ByteStreamWriter;
+import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
 
 import org.junit.jupiter.api.AfterAll;
@@ -25,7 +30,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -38,6 +45,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.sql.Statement;
 import java.sql.Types;
 import java.util.Arrays;
@@ -115,6 +123,106 @@ class BlobTest {
       stmt.execute("delete from testblob where id != 'l1'");
     } finally {
       TestUtil.closeDB(con);
+    }
+  }
+
+  @SuppressWarnings("deprecation") // LargeObject uses the Fastpath API.
+  private static class CancelledWrite extends LargeObject {
+    private boolean cancelNext;
+
+    CancelledWrite(Fastpath fp, long oid) throws SQLException {
+      super(fp, oid, LargeObjectManager.READWRITE);
+    }
+
+    private void checkCancel() throws SQLException {
+      if (cancelNext) {
+        cancelNext = false;
+        // PostgreSQL can process a cancellation after lowrite has advanced the descriptor.
+        throw new PSQLException("canceling statement due to user request", PSQLState.QUERY_CANCELED);
+      }
+    }
+
+    @Override
+    public void write(byte[] bytes) throws SQLException {
+      super.write(bytes);
+      checkCancel();
+    }
+
+    @Override
+    public void write(byte[] bytes, int off, int len) throws SQLException {
+      super.write(bytes, off, len);
+      checkCancel();
+    }
+
+    @Override
+    public void write(ByteStreamWriter writer) throws SQLException {
+      super.write(writer);
+      checkCancel();
+    }
+  }
+
+  @ParameterizedTest(name = "buffer {0} bytes, then write {1} bytes")
+  @CsvSource({"3, 0", "4, 1", "0, 5", "2, 3"})
+  @SuppressWarnings("deprecation")
+  void retriesLargeObjectWriteAtItsOriginalPosition(int buffered, int length) throws Exception {
+    PGConnection pg = con.unwrap(PGConnection.class);
+    long oid = pg.getLargeObjectAPI().createLO();
+    try (CancelledWrite blob = new CancelledWrite(pg.getFastpathAPI(), oid)) {
+      OutputStream out = new BlobOutputStream(blob, 4);
+      out.write(new byte[]{10, 20, 30, 40});
+      // The application can reposition the shared descriptor between stream writes.
+      blob.seek(1);
+      byte[] data = {1, 2, 3, 4, 5};
+      for (int i = 0; i < buffered; i++) {
+        out.write(data[i]);
+      }
+      Executable write;
+      if (length == 0) {
+        write = out::flush;
+      } else if (length == 1) {
+        write = () -> out.write(data[buffered]);
+      } else {
+        write = () -> out.write(data, buffered, length);
+      }
+      Savepoint beforeWrite = con.setSavepoint();
+      blob.cancelNext = true;
+      assertThrows(IOException.class, write);
+      con.rollback(beforeWrite);
+      assertDoesNotThrow(write);
+      out.flush();
+      blob.seek(0);
+      byte[] expected = length == 0
+          ? new byte[]{10, 1, 2, 3} : new byte[]{10, 1, 2, 3, 4, 5};
+      assertArrayEquals(expected, blob.read(16));
+    } finally {
+      con.rollback();
+    }
+  }
+
+  @Test
+  @EnabledForServerVersionRange(gte = "9.3")
+  @SuppressWarnings("deprecation")
+  void retriesLargeObjectWriteAfterAFailedSeekBeyondTwoGiB() throws Exception {
+    PGConnection pg = con.unwrap(PGConnection.class);
+    long oid = pg.getLargeObjectAPI().createLO();
+    try (CancelledWrite blob = new CancelledWrite(pg.getFastpathAPI(), oid);
+         Statement stmt = con.createStatement()) {
+      long start = (long) Integer.MAX_VALUE + 8;
+      blob.seek64(start, LargeObject.SEEK_SET);
+      OutputStream out = blob.getOutputStream();
+      out.write(9);
+      Savepoint beforeWrite = con.setSavepoint();
+      blob.cancelNext = true;
+      assertThrows(IOException.class, out::flush);
+      assertThrows(SQLException.class, () -> stmt.execute("select 1 / 0"));
+      assertThrows(IOException.class, out::flush);
+      con.rollback(beforeWrite);
+      out.flush();
+      assertEquals(start + 1, blob.tell64());
+      blob.seek64(start, LargeObject.SEEK_SET);
+      assertArrayEquals(new byte[]{9}, blob.read(2));
+    } finally {
+      con.rollback();
     }
   }
 
