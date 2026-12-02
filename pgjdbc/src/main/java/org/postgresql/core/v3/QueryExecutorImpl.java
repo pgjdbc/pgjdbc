@@ -54,11 +54,10 @@
   *    - On failure: ROLLBACK TO SAVEPOINT PGJDBC_AUTOSAVE
   *
   * 7. DEADLOCK PREVENTION STATE MACHINE
-  *    Prevents client/server deadlock via buffer management:
-  *    - Tracks estimatedReceiveBufferBytes (accumulated response size)
-  *    - When exceeds MAX_BUFFERED_RECV_BYTES (64KB), forces Sync and processes results
-  *    - Resets counter after consuming server responses
-  *    - Ensures server doesn't block on write while client blocks on write
+  *    Tracks the estimated size of pending responses to avoid a client/server deadlock:
+  *    - Clears estimatedReceiveBufferBytes before the first query of an execution
+  *    - Forces a Sync if adding a query would reach the limit while responses are already pending
+  *    - After that Sync, keeps the estimate for the query about to be sent
   */
 
 package org.postgresql.core.v3;
@@ -475,9 +474,8 @@ public class QueryExecutorImpl extends QueryExecutorBase {
         try {
           handler = sendQueryPreamble(handler, flags);
           autosave = sendAutomaticSavepoint(query, flags);
-          // The counter covers only the queries of this execution. A batch that stopped on an
-          // error read at a forced Sync leaves the estimate of the entry it did not send, which
-          // forces a needless Sync before the first query.
+          // A batch stopped by an error at a forced Sync can leave estimatedReceiveBufferBytes
+          // set to the estimate of an entry it never sent.
           estimatedReceiveBufferBytes = 0;
           sendQuery(query, (V3ParameterList) parameters, maxRows, fetchSize, flags,
               handler, null, adaptiveFetch);
@@ -661,9 +659,8 @@ public class QueryExecutorImpl extends QueryExecutorBase {
   // reach this point, we force a Sync message and read pending data from the server
   // until ReadyForQuery, then go back to writing more queries unless we saw an error.
   //
-  // This is not 100% reliable -- it's only done in the batch-query case and only
-  // at a reasonably high level (per query, not per message), and it's only an estimate
-  // -- so it might break. To do it correctly in all cases would seem to require a
+  // The estimate applies per query, so it can miss the size of individual messages.
+  // To account for responses in all cases would seem to require a
   // separate send or receive thread as we can only do the Sync-and-read-results
   // operation at particular points, and also as we don't really know how much data
   // the server is sending.
@@ -725,8 +722,8 @@ public class QueryExecutorImpl extends QueryExecutorBase {
         estimatedReceiveBufferBytes = 0;
 
         for (int i = 0; i < queries.length; i++) {
-          // An entry may be a CompositeQuery. sendQuery splits it into statements, so the
-          // receive-buffer check belongs there rather than in this loop.
+          // An entry can be a CompositeQuery. sendQuery checks the receive-buffer estimate
+          // for the whole entry or for each statement.
           Query query = queries[i];
           V3ParameterList parameters = (V3ParameterList) parameterLists[i];
           if (parameters == null) {
@@ -1696,9 +1693,8 @@ public class QueryExecutorImpl extends QueryExecutorBase {
 
   /**
    * Returns the estimated number of bytes the backend sends for one execution of {@code query},
-   * summed over every statement of a composite query. A sum that reaches
-   * {@link #MAX_BUFFERED_RECV_BYTES}, or a statement that cannot be estimated, returns
-   * {@link #MAX_BUFFERED_RECV_BYTES}.
+   * stopping at {@link #MAX_BUFFERED_RECV_BYTES} when summing a composite query. A single
+   * statement with an unbounded result row uses that limit as its estimate.
    */
   private static int estimateQueryResponseBytes(Query query, int flags) {
     Query[] subqueries = query.getSubqueries();
@@ -1770,8 +1766,8 @@ public class QueryExecutorImpl extends QueryExecutorBase {
     int resultBytes = estimateQueryResponseBytes(query, flags);
 
     int estimatedReceiveBufferBytesTotal = estimatedReceiveBufferBytes + resultBytes;
-    // At zero no query of this execution is pending, only the small responses of the preamble, so
-    // a Sync would free next to nothing and the first query is sent whatever its estimate.
+    // When estimatedReceiveBufferBytes is zero, any pending responses belong to the preamble
+    // or an automatic savepoint. Send the first query regardless of its estimate.
     if (estimatedReceiveBufferBytesTotal < MAX_BUFFERED_RECV_BYTES
         || estimatedReceiveBufferBytes == 0) {
       estimatedReceiveBufferBytes = estimatedReceiveBufferBytesTotal;
@@ -1779,8 +1775,8 @@ public class QueryExecutorImpl extends QueryExecutorBase {
       LOGGER.log(Level.FINEST, "Forcing Sync, receive buffer full or batching disallowed");
       sendSync();
       pgStream.flush();
-      // These are the caller's results, so record adaptive fetch for them as the processResults
-      // at the end of the execution does.
+      // Apply adaptive fetch here too so rows update the cache and completed portals release
+      // their cache references.
       processResults(resultHandler, flags, adaptiveFetch);
       // We've processed incoming bytes, and the query to be executed would consume receive buffer
       estimatedReceiveBufferBytes = resultBytes;
@@ -1800,12 +1796,11 @@ public class QueryExecutorImpl extends QueryExecutorBase {
     Query[] subqueries = query.getSubqueries();
     SimpleParameterList[] subparams = parameters.getSubparams();
 
-    // The caller sees a composite query as one statement, so it is checked once, before any of it
-    // is sent. In the extended protocol a Sync between its statements commits the leading ones on
-    // their own under auto-commit, and secureProgress then records an entry that has not finished.
-    // A composite query whose own estimate reaches MAX_BUFFERED_RECV_BYTES cannot be sent without
-    // reading responses in between (issues #194 and #195), so it is checked per statement and a
-    // Sync may split it.
+    // Check a composite query before sending its first statement. In the extended protocol
+    // with auto-commit, a Sync between statements commits the leading statements. secureProgress
+    // can treat the entry as committed while it is incomplete because the index counts results.
+    // If the query alone reaches MAX_BUFFERED_RECV_BYTES, check each statement so a Sync
+    // can drain responses before the rest of the query is sent (issues #194 and #195).
     boolean checkPerSubStatement = subqueries != null
         && estimateQueryResponseBytes(query, flags) >= MAX_BUFFERED_RECV_BYTES;
     if (!checkPerSubStatement) {
@@ -3506,12 +3501,10 @@ public class QueryExecutorImpl extends QueryExecutorBase {
   private final boolean cleanupSavePoints;
 
   /**
-   * The estimated server response size since we last consumed the input stream from the server, in
-   * bytes.
+   * Estimated size of pending query responses in bytes.
    *
-   * <p>Each execution clears it before its first query, and clears it again once it has read its
-   * results. A forced Sync sets it to the estimate of the query about to be sent. Mainly used for
-   * batches.</p>
+   * <p>Each execution clears the estimate before sending its first query. A forced Sync replaces
+   * it with the estimate for the next query, even if an error prevents sending that query.</p>
    *
    * <p>Used to avoid deadlocks, see MAX_BUFFERED_RECV_BYTES.</p>
    */

@@ -17,6 +17,8 @@ import org.postgresql.util.TestLogHandler;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.sql.BatchUpdateException;
 import java.sql.Connection;
@@ -40,11 +42,11 @@ import java.util.regex.Pattern;
  * entries, and splits a multi-statement query only when that query alone fills the estimated
  * receive buffer.
  *
- * <p>The driver estimates 250 bytes of response for each statement it has not described, and
- * forces a Sync before a statement that would take the estimate to 64000 bytes. The statement
- * counts in these tests are chosen against those two numbers. The tests read the driver's protocol
- * log, so they run in isolation, and they pin {@code preferQueryMode=extended} so that every
- * statement is sent through the extended protocol, with its Executes and Syncs.</p>
+ * <p>The Execute counts use the driver's estimates: 250 bytes
+ * ({@code NODATA_QUERY_RESPONSE_SIZE_BYTES}) for an undescribed statement, and 64000 bytes
+ * ({@code MAX_BUFFERED_RECV_BYTES}) for a described result with an unbounded column such as
+ * {@code text}. The tests isolate the protocol log and pin {@code preferQueryMode=extended}
+ * to observe Executes and Syncs.</p>
  */
 @Isolated("Captures org.postgresql logs, so it needs to work in isolation from the other tests")
 class ForcedSyncTest extends BaseTest4 {
@@ -147,10 +149,8 @@ class ForcedSyncTest extends BaseTest4 {
   }
 
   /**
-   * Under auto-commit, each Sync commits what was sent before it. The forced Sync falls before
-   * entry 128, so entries 1 to 127 commit. Entry 128 repeats a key in its second statement, and
-   * its first statement rolls back with it. A forced Sync used to fall after the first statement
-   * of entry 128, which then committed on its own.
+   * Under auto-commit, the forced Sync before entry 128 commits entries 1 to 127. Entry 128
+   * repeats a key in its second statement, and its first statement rolls back with it.
    */
   @Test
   void entryThatFailsAfterAForcedSyncCommitsNoneOfItsStatements() throws SQLException {
@@ -222,10 +222,8 @@ class ForcedSyncTest extends BaseTest4 {
   }
 
   /**
-   * 256 statements at 250 bytes each reach the 64000-byte limit exactly, so this is the smallest
-   * query that cannot be sent whole without reading responses. The driver checks such a query
-   * statement by statement and forces a Sync before the 256th, as it does for any query since
-   * issue #194.
+   * At 250 bytes each, 256 undescribed statements reach the 64000-byte estimate limit.
+   * The driver checks this query one statement at a time and forces a Sync before the 256th.
    */
   @Test
   void queryThatAloneFillsTheBufferIsSplitByAForcedSync() throws SQLException {
@@ -267,11 +265,12 @@ class ForcedSyncTest extends BaseTest4 {
    * Every entry of the batch is described, and its {@code text} result column has no bounded
    * width, so the estimate for one entry alone fills the buffer and a Sync is forced before each
    * entry after the first. The duplicate key fails the second entry, the Sync before the third
-   * reports it, and the batch stops without sending the third. Nothing of the next query's
-   * execution is pending when it starts, so the only Sync it sends is the one after its Execute.
+   * reports it, and the batch stops without sending the third.
    */
-  @Test
-  void queryAfterABatchStoppedByAnErrorForcesNoSync() throws SQLException {
+  @ParameterizedTest
+  @CsvSource({"SELECT 1, 1", "SELECT 1; SELECT 2, 2"})
+  void queryAfterABatchStoppedByAnErrorForcesNoSync(String sql, int executeCount)
+      throws SQLException {
     TestUtil.execute(con, "CREATE TEMP TABLE forced_sync (id int PRIMARY KEY, data text)");
     try (PreparedStatement ps = con.prepareStatement(
         "INSERT INTO forced_sync VALUES (?, 'x') RETURNING data")) {
@@ -283,11 +282,13 @@ class ForcedSyncTest extends BaseTest4 {
     }
 
     logHandler.records.clear();
-    try (Statement stmt = con.createStatement();
-         ResultSet rs = stmt.executeQuery("SELECT 1")) {
-      assertTrue(rs.next(), "SELECT 1 returns a row");
+    try (Statement stmt = con.createStatement()) {
+      stmt.execute(sql);
+      try (ResultSet rs = stmt.getResultSet()) {
+        assertTrue(rs.next(), "First result of " + sql + " returns a row");
+      }
     }
-    assertEquals(Collections.singletonList(1), executeCountsAtEachSync(),
-        "Execute counts at each Sync for SELECT 1");
+    assertEquals(Collections.singletonList(executeCount), executeCountsAtEachSync(),
+        "Execute counts at each Sync for " + sql);
   }
 }

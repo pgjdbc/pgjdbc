@@ -264,8 +264,7 @@ class AdaptiveFetchSizeTest {
    * row. 256 undescribed statements fill the driver's receive-buffer estimate, so the driver forces
    * a Sync before the last one and reads the first statement's first fetch of 4 rows there. A
    * buffer of 100000 bytes would allow 2857 rows of 35 bytes, so the fetch size from the fifth row
-   * on is the maximum of 10. A forced Sync used to read its results without recording adaptive
-   * fetch, and the fifth row then arrived in a fetch of 4.</p>
+   * on is the maximum of 10.</p>
    */
   @Test
   void adaptiveFetchingLearnsFromRowsReadByAForcedSync() throws SQLException {

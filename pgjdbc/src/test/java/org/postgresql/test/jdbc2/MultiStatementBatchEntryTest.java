@@ -26,15 +26,14 @@ import java.sql.SQLException;
 import java.sql.Statement;
 
 /**
- * A batch entry that holds several statements runs all of them, and is reported the way
- * {@code BatchResultHandler} counts it: one update count per entry, and a failure on the second
- * {@code CommandComplete} that carries a count. A statement with {@code RETURNING} delivers rows
- * instead of a count, so an entry whose later statements have one succeeds with the first count.
+ * The driver advances one update-count slot per statement result and fails when it tries to
+ * record a count past the last slot. Without requested generated keys, a statement that returns
+ * rows advances the slot without recording a count. A one-entry batch can therefore report
+ * the first statement's count when all later statements return rows.
  *
- * <p>Simple and extendedForPrepared send the SQL of {@code Statement.addBatch(String)} to the
- * server unsplit, and the extended modes split it, so each mode is a case of its own. Each test
- * starts from the single row {@code (pk 1, col1 0)} with auto-commit off, unless it turns
- * auto-commit on itself.</p>
+ * <p>For {@code Statement.addBatch(String)}, {@code simple} and {@code extendedForPrepared} send
+ * the SQL unsplit, while {@code extended} and {@code extendedCacheEverything} split it. Each test
+ * starts with the row {@code (pk 1, col1 0)} and auto-commit off.</p>
  */
 @ParameterizedClass
 @EnumSource(PreferQueryMode.class)
@@ -62,8 +61,7 @@ class MultiStatementBatchEntryTest extends BaseTest4 {
   }
 
   /**
-   * In 42.7.13 and 42.7.14, {@code Statement.addBatch(String)} refused any multi-statement entry
-   * with {@code NOT_IMPLEMENTED}.
+   * {@code Statement.addBatch(String)} accepts SQL that holds several statements.
    */
   @Test
   void entryWithReturningRunsBothStatements() throws SQLException {
@@ -77,10 +75,8 @@ class MultiStatementBatchEntryTest extends BaseTest4 {
   }
 
   /**
-   * The second count is detected only when its {@code CommandComplete} arrives, after the server
-   * has run both statements, so the entry is reported as failed while its changes stay in the
-   * caller's transaction. In 42.7.13 and 42.7.14, {@code Statement.addBatch(String)} refused the
-   * entry instead.
+   * The driver reads the second count after the server has run both statements. The entry
+   * reports failure while its changes stay in the caller's transaction.
    */
   @Test
   void entryWithoutReturningFailsAfterRunningBothStatements() throws SQLException {
@@ -97,8 +93,8 @@ class MultiStatementBatchEntryTest extends BaseTest4 {
 
   /**
    * The SQL of a {@code PreparedStatement} is split into a {@code CompositeQuery} in every mode. In
-   * 42.7.13 and 42.7.14, {@code executeBatch()} threw {@code ClassCastException} from
-   * {@code CompositeQuery} to {@code SimpleQuery} before sending anything.
+   * 42.7.13 through 42.7.15, the executor cast the entry to {@code SimpleQuery} before sending
+   * it, causing {@code ClassCastException} (issue #4349).
    */
   @Test
   void preparedEntryWithReturningRunsBothStatements() throws SQLException {
@@ -126,9 +122,8 @@ class MultiStatementBatchEntryTest extends BaseTest4 {
   }
 
   /**
-   * The shape from issue #4349: each statement binds its own parameter. The first statement sets
-   * col1 to the first parameter and the second appends the second parameter as a decimal digit, so
-   * 12 shows each statement received its own value, in order.
+   * Each statement binds its own parameter, as in issue #4349. The second update appends its
+   * parameter as a decimal digit, so 12 shows that the two values arrived in order.
    */
   @Test
   void preparedEntryBindsEachStatementItsOwnParameter() throws SQLException {
@@ -147,12 +142,9 @@ class MultiStatementBatchEntryTest extends BaseTest4 {
 
   /**
    * A batch whose first entry returns more results than the batch has entries reports a failure of
-   * a later entry as {@code BatchUpdateException} and reads every response of the batch, so the
-   * next query on the connection gets its own result. Results are counted per statement, not per
-   * entry, so no count past the first entry identifies an entry, and every entry is reported as
-   * {@code EXECUTE_FAILED}, including the ones that ran. Under auto-commit the batch used to throw
-   * {@code IllegalArgumentException} from {@code Arrays.fill} instead, leaving the responses of the
-   * entries after the failing one for the next query.
+   * a later entry as {@code BatchUpdateException} and leaves the connection usable. The first
+   * entry advances the result index past the count array, so all slots report
+   * {@code EXECUTE_FAILED}, including the one for the entry that ran.
    */
   @Test
   void batchFailingAfterAnEntryOfSeveralSelectsLeavesTheConnectionUsable() throws SQLException {
@@ -173,6 +165,38 @@ class MultiStatementBatchEntryTest extends BaseTest4 {
          ResultSet rs = stmt.executeQuery("SELECT 42")) {
       assertTrue(rs.next(), "SELECT 42 returns a row");
       assertEquals(42, rs.getInt(1), "SELECT 42 after the failed batch");
+    }
+  }
+
+  @Test
+  void batchFailureWithResultCountBelowEntryCount() throws SQLException {
+    assertBatchFailureAfterSelects("SELECT 1; SELECT 2",
+        new int[]{0, 0, Statement.EXECUTE_FAILED});
+  }
+
+  @Test
+  void batchFailureWithResultCountEqualToEntryCount() throws SQLException {
+    assertBatchFailureAfterSelects("SELECT 1; SELECT 2; SELECT 3", new int[]{0, 0, 0});
+  }
+
+  private void assertBatchFailureAfterSelects(String selects, int[] unsplitCounts)
+      throws SQLException {
+    con.setAutoCommit(true);
+    try (Statement stmt = con.createStatement()) {
+      stmt.addBatch(selects);
+      stmt.addBatch("SELECT 1/0");
+      stmt.addBatch(INCREMENT);
+      BatchUpdateException e = assertThrows(BatchUpdateException.class, stmt::executeBatch);
+      boolean unsplit = preferQueryMode == PreferQueryMode.SIMPLE
+          || preferQueryMode == PreferQueryMode.EXTENDED_FOR_PREPARED;
+      int[] expectedCounts = unsplit
+          ? unsplitCounts
+          : new int[]{Statement.EXECUTE_FAILED, Statement.EXECUTE_FAILED, Statement.EXECUTE_FAILED};
+      assertAll(
+          () -> assertEquals(PSQLState.DIVISION_BY_ZERO.getState(), e.getSQLState(), "SQLState"),
+          () -> assertArrayEquals(expectedCounts, e.getUpdateCounts(), () -> unsplit
+              ? "getUpdateCounts() after ReadyForQuery preserved a zero for each SELECT (PR #4352)"
+              : "getUpdateCounts() after the split batch failed"));
     }
   }
 }
