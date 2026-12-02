@@ -17,18 +17,35 @@ import java.util.EnumSet;
  * Enumeration of PostgreSQL authentication methods.
  */
 public enum AuthMethod {
-  NONE, PASSWORD, MD5, GSS, SSPI, SCRAM_SHA_256;
+  NONE("none"),
+  PASSWORD("password"),
+  MD5("md5"),
+  GSS("gss"),
+  SSPI("sspi"),
+  SCRAM_SHA_256("scram-sha-256");
+
+  private final String requireAuthName;
+
+  AuthMethod(String requireAuthName) {
+    this.requireAuthName = requireAuthName;
+  }
+
+  /**
+   * Returns the name {@code requireAuth} uses for this method.
+   *
+   * @return the name, such as {@code scram-sha-256}
+   */
+  public String getRequireAuthName() {
+    return requireAuthName;
+  }
 
   public static AuthMethod fromString(String method) throws PSQLException {
-    switch (method) {
-      case "none": return NONE;
-      case "password": return PASSWORD;
-      case "md5": return MD5;
-      case "gss": return GSS;
-      case "sspi": return SSPI;
-      case "scram-sha-256": return SCRAM_SHA_256;
-      default: throw new PSQLException(GT.tr("Invalid authentication method: {0}", method), PSQLState.INVALID_PARAMETER_VALUE);
+    for (AuthMethod authMethod : values()) {
+      if (authMethod.requireAuthName.equals(method)) {
+        return authMethod;
+      }
     }
+    throw new PSQLException(GT.tr("Invalid authentication method: {0}", method), PSQLState.INVALID_PARAMETER_VALUE);
   }
 
   /**
@@ -106,5 +123,56 @@ public enum AuthMethod {
     if (!allowedMethods.contains(authMethod)) {
       throw new PSQLException(GT.tr("Authentication method is not allowed by requireAuth"), PSQLState.CONNECTION_REJECTED);
     }
+  }
+
+  /**
+   * Refuses an AuthenticationOk that {@code requireAuth} does not allow. Every
+   * request the server sent was checked by {@link #checkAuth} as it arrived,
+   * so what is left is a server that lets the client in without a finished
+   * exchange: it requested nothing, or it sent AuthenticationOk before the
+   * exchange it requested was complete. As libpq does on AUTH_REQ_OK in
+   * {@code check_expected_areq}, such a server is still allowed when
+   * {@code requireAuth} allows {@code none}, or allows {@code gss} on a
+   * GSS-encrypted connection, whether or not the server started an exchange.
+   *
+   * @param allowedMethods the methods to allow, or {@code null} to allow
+   *     every method; an empty set refuses every method
+   * @param requestedMethod the method of the request that started the
+   *     exchange, or {@code null} if the server sent no authentication request
+   * @param finished whether the client finished the exchange it was asked for
+   * @param gssEncrypted whether the connection is GSS-encrypted
+   * @throws PSQLException with {@link PSQLState#CONNECTION_REJECTED} if the
+   *     connection is not allowed
+   */
+  public static void checkAuthFinished(@Nullable EnumSet<AuthMethod> allowedMethods,
+      @Nullable AuthMethod requestedMethod, boolean finished, boolean gssEncrypted)
+      throws PSQLException {
+    if (allowedMethods == null || finished) {
+      return;
+    }
+    if (allowedMethods.contains(NONE) || (gssEncrypted && allowedMethods.contains(GSS))) {
+      return;
+    }
+    if (requestedMethod != null) {
+      throw new PSQLException(
+          GT.tr("The server accepted the connection before the {0} authentication exchange was "
+              + "complete, which requireAuth does not allow.",
+              requestedMethod.getRequireAuthName()),
+          PSQLState.CONNECTION_REJECTED);
+    }
+    if (gssEncrypted) {
+      throw new PSQLException(
+          GT.tr("The server accepted the GSS-encrypted connection without requesting further "
+              + "authentication, which requireAuth does not allow. Check the pg_hba.conf entry "
+              + "the server matched. If its method is gss, allow ''gss'' in requireAuth to accept "
+              + "the Kerberos authentication done while setting up GSS encryption, or set "
+              + "gssEncMode to disable so that the server can request another method."),
+          PSQLState.CONNECTION_REJECTED);
+    }
+    throw new PSQLException(
+        GT.tr("The server accepted the connection without requesting authentication, which "
+            + "requireAuth does not allow. Check the pg_hba.conf entry the server matched, or "
+            + "allow ''none'' in requireAuth to accept an unauthenticated connection."),
+        PSQLState.CONNECTION_REJECTED);
   }
 }

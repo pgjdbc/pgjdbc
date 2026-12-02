@@ -645,7 +645,6 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
                 PGProperty.LOG_SERVER_ERROR_DETAIL.getBoolean(info));
             return void.class;
           });
-          pgStream.setFinishedAuthenticationRequests();
           return pgStream;
         } catch (PSQLException ex) {
           // allow the connection to proceed
@@ -815,8 +814,10 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
     ChannelBinding channelBinding = ChannelBinding.of(info);
 
     // Parse requireAuth property for authentication method validation
-    String requireAuth = PGProperty.REQUIRE_AUTH.getOrDefault(info);
-    @Nullable EnumSet<AuthMethod> authMethods = AuthMethod.parseRequireAuth(requireAuth);
+    @Nullable EnumSet<AuthMethod> authMethods =
+        AuthMethod.parseRequireAuth(PGProperty.REQUIRE_AUTH.getOrDefault(info));
+    @Nullable AuthMethod requestedMethod = null;
+    boolean authFinished = false;
 
     try {
       int messages = 0;
@@ -914,7 +915,8 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
             // Process the request.
             switch (areq) {
               case AUTH_REQ_MD5: {
-                AuthMethod.checkAuth(authMethods, AuthMethod.MD5);
+                requestedMethod = AuthMethod.MD5;
+                AuthMethod.checkAuth(authMethods, requestedMethod);
                 byte[] md5Salt = pgStream.receive(4);
                 if (LOGGER.isLoggable(Level.FINEST)) {
                   LOGGER.log(Level.FINEST, " <=BE AuthenticationReqMD5(salt={0})", Utils.toHexString(md5Salt));
@@ -939,12 +941,13 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
                 }
                 pgStream.sendChar(0);
                 pgStream.flush();
-                pgStream.setFinishedAuthenticationRequests();
+                authFinished = true;
                 break;
               }
 
               case AUTH_REQ_PASSWORD: {
-                AuthMethod.checkAuth(authMethods, AuthMethod.PASSWORD);
+                requestedMethod = AuthMethod.PASSWORD;
+                AuthMethod.checkAuth(authMethods, requestedMethod);
                 LOGGER.log(Level.FINEST, "<=BE AuthenticationReqPassword");
                 LOGGER.log(Level.FINEST, " FE=> Password(password=<not shown>)");
 
@@ -956,14 +959,15 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
                 });
                 pgStream.sendChar(0);
                 pgStream.flush();
-                pgStream.setFinishedAuthenticationRequests();
+                authFinished = true;
 
                 break;
               }
 
               case AUTH_REQ_GSS:
               case AUTH_REQ_SSPI:
-                AuthMethod.checkAuth(authMethods, areq == AUTH_REQ_GSS ? AuthMethod.GSS : AuthMethod.SSPI);
+                requestedMethod = areq == AUTH_REQ_GSS ? AuthMethod.GSS : AuthMethod.SSPI;
+                AuthMethod.checkAuth(authMethods, requestedMethod);
                 /*
                  * Use GSSAPI if requested on all platforms, via JSSE.
                  *
@@ -1024,6 +1028,10 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
                 if (useSSPI) {
                   /* SSPI requested and detected as available */
                   castNonNull(sspiClient).startSSPI();
+                  // A one-round exchange ends here, and the server answers with AuthenticationOk
+                  if (castNonNull(sspiClient).isComplete()) {
+                    authFinished = true;
+                  }
                 } else {
                   /* Use JGSS's GSSAPI for this request */
                   AuthenticationPluginManager.withPassword(AuthenticationRequestType.GSS, info, password -> {
@@ -1035,6 +1043,7 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
                         PGProperty.LOG_SERVER_ERROR_DETAIL.getBoolean(info));
                     return void.class;
                   });
+                  authFinished = true;
                 }
                 break;
 
@@ -1043,11 +1052,14 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
                  * Only called for SSPI, as GSS is handled by an inner loop in MakeGSS.
                  */
                 castNonNull(sspiClient).continueSSPI(msgLen - 8);
-                pgStream.setFinishedAuthenticationRequests();
+                if (castNonNull(sspiClient).isComplete()) {
+                  authFinished = true;
+                }
                 break;
 
               case AUTH_REQ_SASL:
-                AuthMethod.checkAuth(authMethods, AuthMethod.SCRAM_SHA_256);
+                requestedMethod = AuthMethod.SCRAM_SHA_256;
+                AuthMethod.checkAuth(authMethods, requestedMethod);
                 // Each new exchange derives the salted password again, so refuse a repeat as libpq does.
                 if (scramAuthenticator != null) {
                   throw new PSQLException(
@@ -1086,19 +1098,12 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
               case AUTH_REQ_SASL_FINAL:
                 castNonNull(scramAuthenticator).handleAuthenticationSASLFinal(msgLen - 4 - 4);
                 saslHandshakeCompleted = true;
-                pgStream.setFinishedAuthenticationRequests();
+                authFinished = true;
                 break;
 
               case AUTH_REQ_OK:
-                if (requireAuth != null) {
-                  // this will happen if the authentication method is trust
-                  if (!pgStream.isFinishedAuthenticationRequests()) {
-                    AuthMethod.checkAuth(authMethods, AuthMethod.NONE);
-                  }
-                  if (pgStream.isGssEncrypted()) {
-                    AuthMethod.checkAuth(authMethods, AuthMethod.GSS);
-                  }
-                }
+                AuthMethod.checkAuthFinished(authMethods, requestedMethod,
+                    authFinished, pgStream.isGssEncrypted());
                 /* Cleanup after successful authentication */
                 LOGGER.log(Level.FINEST, " <=BE AuthenticationOk");
                 break authloop; // We're done.
