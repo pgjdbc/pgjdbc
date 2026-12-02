@@ -10,10 +10,14 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 * fix: `PGReplicationStream.read()` now sends the periodic standby status update on a connection opened without `socketTimeout`. The wait that ends a blocking read was put on the socket without recording that the driver wanted read timeouts reported, so it was swallowed and retried: `withStatusInterval` was ignored on the blocking path, and the server learned the flushed LSN only when it asked for a status update itself [PR #4354](https://github.com/pgjdbc/pgjdbc/pull/4354)
 * fix: a read timeout partway through a backend message no longer takes a COPY stream out of sync. The bytes already taken are unrecoverable, so the next read took the middle of that message for the start of the next one and reported `Unexpected packet type during copy`. A replication stream's wait now covers only the byte that starts a message, and a message that stops arriving part-way ends the connection instead of looking like something to resume from [PR #4354](https://github.com/pgjdbc/pgjdbc/pull/4354)
 * fix: with GSS encryption, `GSSInputStream.available()` now returns the number of decrypted bytes that have not been read yet. Before, it always returned 0. `PGConnection.getNotifications()` and reads during a non-blocking `COPY` now see those bytes at once [PR #4383](https://github.com/pgjdbc/pgjdbc/pull/4383)
+* fix: a JDBC escape whose keyword is followed by a tab, newline, carriage return, or form feed (`\f`) instead of a space is now processed. This applies to `{d ...}`, `{t ...}`, `{ts ...}`, `{fn ...}`, `{oj ...}`, and `{escape ...}`. `{d\t'1999-01-09'}` was passed through untouched, and the query failed with `ERROR: syntax error at or near "{"` [PR #4392](https://github.com/pgjdbc/pgjdbc/pull/4392)
 * fix: `PGStream.skip` no longer loops forever when the connection ends while the driver is discarding bytes, and no longer mistakes a stream that skips zero bytes for one that has ended. `InputStream.skip` may return zero with more data still coming, which a stream supplied through the `socketFactory` property is free to do; the driver now reads a byte in that case and treats only `-1` as the end [PR #4358](https://github.com/pgjdbc/pgjdbc/pull/4358)
 * fix: `LargeObjectManager` operations now work inside an active XA transaction. Since 42.7.13 an XA branch keeps the caller's `autoCommit=true`, and the guard rejected large objects as if the connection were idle. It now checks the server transaction state (`getTransactionState()`) instead of `autoCommit`, so a genuine auto-commit connection with no open transaction is still refused [Issue #4309](https://github.com/pgjdbc/pgjdbc/issues/4309) [PR #4310](https://github.com/pgjdbc/pgjdbc/pull/4310)
 * fix: batch update counts are no longer secured as committed inside an XA transaction. `BatchResultHandler` treated per-statement progress as durable whenever `autoCommit=true`, but an XA branch keeps `autoCommit=true` while the transaction is open, so a batch that flushed mid-way and then failed could report rolled-back statements as succeeded. Progress is now secured only when no server transaction is open [Issue #4309](https://github.com/pgjdbc/pgjdbc/issues/4309) [PR #4311](https://github.com/pgjdbc/pgjdbc/pull/4311)
 * fix: a socket read timeout no longer ends a COPY operation. Logical replication sets the socket timeout to the status interval and uses the timeout as its wake-up to send a standby status update, so since 42.7.11 a consumer of the blocking `PGReplicationStream.read()` API failed with "Tried to write to an inactive copy operation" as soon as the slot went idle. A plain `COPY TO STDOUT` with `socketTimeout` lost `cancelCopy()` the same way, leaving the server in COPY mode. A COPY that dies with the connection now closes that connection rather than releasing its lock, so other operations fail instead of hanging. A timeout that lands inside a backend message is a different matter and now ends the connection: the bytes the driver already took are not in the stream any more, so carrying on from there would read the middle of that message as the start of the next one [Issue #4328](https://github.com/pgjdbc/pgjdbc/issues/4328) [PR #4331](https://github.com/pgjdbc/pgjdbc/pull/4331)
+* fix: `connectTimeout` applies to each host of a multi-host URL again. Since 42.7.11 one budget was shared by all hosts, so after a host timed out the remaining hosts got a 1 ms connect timeout and the connection failed even when a later host was up [Issue #4514](https://github.com/pgjdbc/pgjdbc/issues/4514)
+* fix: `PreparedStatement.getMetaData()` now follows `prepareThreshold`. Before, it always prepared a named statement on the server, so a single call prepared the statement whatever the threshold. With `prepareThreshold=0`, a pooler that does not keep named statements across sessions then failed with `prepared statement "S_1" already exists` [PR #4297](https://github.com/pgjdbc/pgjdbc/pull/4297)
+* fix: `Connection.prepareStatement(String, int[])` now fails with "Returning autogenerated keys by column index is not supported.", as the `int[]` methods of `Statement` already do. Before, it said "Returning autogenerated keys is not supported.", although `Statement.RETURN_GENERATED_KEYS` and `prepareStatement(String, String[])` both work [PR #1919](https://github.com/pgjdbc/pgjdbc/pull/1919)
 
 ### Changed
 * fix: the driver now checks the length of each backend message before it allocates memory for it. A length must fit the layout and the size limit of its message type. The lengths inside `DataRow` and `FunctionCallResponse` must fit within the message, and the option count of `NegotiateProtocolVersion` is limited. Previously, a malicious or out of sync backend could make the driver allocate up to 2 GB with a 5-byte message header [Issue #4015](https://github.com/pgjdbc/pgjdbc/issues/4015)
@@ -1257,5 +1261,25 @@ thrown to caller to be dealt with so no need to log at this verbosity by pgjdbc 
 [42.4.1]: https://github.com/pgjdbc/pgjdbc/compare/REL42.4.0...REL42.4.1
 [42.4.2]: https://github.com/pgjdbc/pgjdbc/compare/REL42.4.1...REL42.4.2
 [42.5.0]: https://github.com/pgjdbc/pgjdbc/compare/REL42.4.2...REL42.5.0
-[42.5.0]: https://github.com/pgjdbc/pgjdbc/compare/REL42.5.0...REL42.5.1
-[Unreleased]: https://github.com/pgjdbc/pgjdbc/compare/REL42.5.1...HEAD
+[42.5.1]: https://github.com/pgjdbc/pgjdbc/compare/REL42.5.0...REL42.5.1
+[42.5.2]: https://github.com/pgjdbc/pgjdbc/compare/REL42.5.1...REL42.5.2
+[42.5.3]: https://github.com/pgjdbc/pgjdbc/compare/REL42.5.2...REL42.5.3
+[42.5.4]: https://github.com/pgjdbc/pgjdbc/compare/REL42.5.3...REL42.5.4
+[42.6.0]: https://github.com/pgjdbc/pgjdbc/compare/REL42.5.4...REL42.6.0
+[42.7.0]: https://github.com/pgjdbc/pgjdbc/compare/REL42.6.0...REL42.7.0
+[42.7.1]: https://github.com/pgjdbc/pgjdbc/compare/REL42.7.0...REL42.7.1
+[42.7.2]: https://github.com/pgjdbc/pgjdbc/compare/REL42.7.1...REL42.7.2
+[42.7.3]: https://github.com/pgjdbc/pgjdbc/compare/REL42.7.2...REL42.7.3
+[42.7.4]: https://github.com/pgjdbc/pgjdbc/compare/REL42.7.3...REL42.7.4
+[42.7.5]: https://github.com/pgjdbc/pgjdbc/compare/REL42.7.4...REL42.7.5
+[42.7.6]: https://github.com/pgjdbc/pgjdbc/compare/REL42.7.5...REL42.7.6
+[42.7.7]: https://github.com/pgjdbc/pgjdbc/compare/REL42.7.6...REL42.7.7
+[42.7.8]: https://github.com/pgjdbc/pgjdbc/compare/REL42.7.7...REL42.7.8
+[42.7.9]: https://github.com/pgjdbc/pgjdbc/compare/REL42.7.8...REL42.7.9
+[42.7.10]: https://github.com/pgjdbc/pgjdbc/compare/REL42.7.9...REL42.7.10
+[42.7.11]: https://github.com/pgjdbc/pgjdbc/compare/REL42.7.10...REL42.7.11
+[42.7.12]: https://github.com/pgjdbc/pgjdbc/compare/REL42.7.11...REL42.7.12
+[42.7.13]: https://github.com/pgjdbc/pgjdbc/compare/REL42.7.12...REL42.7.13
+[42.7.14]: https://github.com/pgjdbc/pgjdbc/compare/REL42.7.13...REL42.7.14
+[42.7.15]: https://github.com/pgjdbc/pgjdbc/compare/REL42.7.14...REL42.7.15
+[Unreleased]: https://github.com/pgjdbc/pgjdbc/compare/REL42.7.15...HEAD
