@@ -42,8 +42,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <p>With two hosts, the driver tries the second host after both attempts on
  * the first host fail. This holds when the retry throws the same IOException
- * instance, and when a socket throws the same IOException instance from
- * close() that it threw while being set up.</p>
+ * instance, and when closing an attempt throws the IOException that stopped
+ * it again: from the socket's close() after the socket's setup failed, or
+ * from the flush in PGStream.close() after writing the startup message
+ * failed.</p>
  */
 public class SslModeRetryFailureTest {
   /**
@@ -108,14 +110,17 @@ public class SslModeRetryFailureTest {
   }
 
   /**
-   * A failure while opening the input stream reaches close() through the
-   * PGStream constructor. A failure while writing the startup message
-   * reaches it through ConnectionFactory.closeStream.
+   * With OPEN_INPUT_STREAM, the PGStream constructor's closeAfterFailure
+   * calls the socket's close(), which throws the setup failure again. With
+   * WRITE, the startup message stays in the PGStream's buffer after the
+   * write fails. ConnectionFactory.closeStream then closes the PGStream,
+   * which flushes the unsent bytes and throws the same failure again before
+   * it reaches the socket's close().
    */
   @ParameterizedTest
   @EnumSource(Step.class)
   void aCloseFailingWithTheSameExceptionTriesTheRemainingHosts(Step failingStep) {
-    // Each socket throws its own IOException, so only the close() trigger
+    // Each socket throws its own IOException, so only closing an attempt
     // repeats an instance and the retry's identity check is not involved.
     IOException[] failures = {
         new IOException("first host, first attempt"),
