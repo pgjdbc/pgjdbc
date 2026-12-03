@@ -147,6 +147,40 @@ class PGStreamConstructorTest {
   }
 
   @Test
+  void createSocketAddsADistinctCloseFailureAsSuppressed() {
+    IOException failure = new IOException("connection refused");
+    IOException closeFailure = new IOException("close failed");
+    RecordingSocket socket = new RecordingSocket();
+    socket.connected = false;
+    socket.connectFailure = failure;
+    socket.closeFailure = closeFailure;
+
+    IOException e = assertThrows(IOException.class,
+        () -> new PGStream(new QueueSocketFactory(socket), HOST, 0, 8192));
+
+    assertAll(
+        () -> assertSame(failure, e, "the error that stopped the connect"),
+        () -> assertArrayEquals(new Throwable[]{closeFailure}, e.getSuppressed(),
+            "suppressed exceptions"));
+  }
+
+  @Test
+  void createSocketClosesTheSocketWhenBindThrowsAnError() {
+    InjectedError failure = new InjectedError("bind failed");
+    RecordingSocket socket = new RecordingSocket();
+    socket.bindError = failure;
+    // An IP literal, so InetAddress.getByName does not look the name up.
+    HostSpec hostWithLocalAddress = new HostSpec("localhost", 5432, "127.0.0.1");
+
+    InjectedError e = assertThrows(InjectedError.class,
+        () -> new PGStream(new QueueSocketFactory(socket), hostWithLocalAddress, 0, 8192));
+
+    assertAll(
+        () -> assertSame(failure, e, "the error that stopped the bind"),
+        () -> assertEquals(1, socket.closeCalls, "close() calls on the socket"));
+  }
+
+  @Test
   void reconnectClosesTheNewSocketWhenItsStreamsCannotBeOpened() throws IOException {
     RecordingSocket first = new RecordingSocket();
     RecordingSocket second = new RecordingSocket();
@@ -244,6 +278,7 @@ class PGStreamConstructorTest {
     boolean connected = true;
     IOException connectFailure;
     InjectedError connectError;
+    InjectedError bindError;
     IOException inputFailure;
     InjectedError outputError;
     Option failingOption;
@@ -273,6 +308,14 @@ class PGStreamConstructorTest {
     @Override
     public boolean isConnected() {
       return connected;
+    }
+
+    @Override
+    public void bind(SocketAddress bindpoint) throws IOException {
+      // Socket.bind would create a real descriptor to bind.
+      if (bindError != null) {
+        throw bindError;
+      }
     }
 
     @Override
