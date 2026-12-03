@@ -6,9 +6,10 @@
 package org.postgresql.largeobject;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.postgresql.core.BaseConnection;
 import org.postgresql.fastpath.Fastpath;
@@ -37,8 +38,8 @@ class LargeObjectManagerInitTest {
     new LargeObjectManager(catalog.connection());
 
     assertAll(
-        () -> assertEquals(1, catalog.resultSetCloseCalls, "ResultSet.close() calls"),
-        () -> assertEquals(1, catalog.statementCloseCalls, "Statement.close() calls"));
+        () -> assertTrue(catalog.resultSetClosed, "ResultSet closed"),
+        () -> assertTrue(catalog.statementClosed, "Statement closed"));
   }
 
   @Test
@@ -51,8 +52,25 @@ class LargeObjectManagerInitTest {
 
     assertAll(
         () -> assertSame(catalog.nextFailure, e, "the error that stopped the constructor"),
-        () -> assertEquals(1, catalog.resultSetCloseCalls, "ResultSet.close() calls"),
-        () -> assertEquals(1, catalog.statementCloseCalls, "Statement.close() calls"));
+        () -> assertTrue(catalog.resultSetClosed, "ResultSet closed"),
+        () -> assertTrue(catalog.statementClosed, "Statement closed"));
+  }
+
+  @Test
+  void theReadFailureStaysPrimaryWhenClosingTheResultSetFails() {
+    Catalog catalog = new Catalog();
+    catalog.nextFailure = new SQLException("next() failed");
+    catalog.resultSetCloseFailure = new SQLException("ResultSet.close() failed");
+
+    SQLException e = assertThrows(SQLException.class,
+        () -> new LargeObjectManager(catalog.connection()));
+
+    assertAll(
+        () -> assertSame(catalog.nextFailure, e, "the error that stopped the constructor"),
+        () -> assertArrayEquals(new Throwable[]{catalog.resultSetCloseFailure},
+            e.getSuppressed(), "suppressed exceptions"),
+        () -> assertTrue(catalog.resultSetClosed, "ResultSet closed"),
+        () -> assertTrue(catalog.statementClosed, "Statement closed"));
   }
 
   @Test
@@ -66,7 +84,24 @@ class LargeObjectManagerInitTest {
     assertAll(
         () -> assertSame(catalog.executeQueryFailure, e,
             "the error that stopped the constructor"),
-        () -> assertEquals(1, catalog.statementCloseCalls, "Statement.close() calls"));
+        () -> assertTrue(catalog.statementClosed, "Statement closed"));
+  }
+
+  @Test
+  void closesTheStatementWhenTheQueryAndClosingTheStatementFail() {
+    Catalog catalog = new Catalog();
+    catalog.executeQueryFailure = new SQLException("executeQuery() failed");
+    catalog.statementCloseFailure = new SQLException("Statement.close() failed");
+
+    SQLException e = assertThrows(SQLException.class,
+        () -> new LargeObjectManager(catalog.connection()));
+
+    assertAll(
+        () -> assertSame(catalog.executeQueryFailure, e,
+            "the error that stopped the constructor"),
+        () -> assertArrayEquals(new Throwable[]{catalog.statementCloseFailure},
+            e.getSuppressed(), "suppressed exceptions"),
+        () -> assertTrue(catalog.statementClosed, "Statement closed"));
   }
 
   @Test
@@ -80,20 +115,25 @@ class LargeObjectManagerInitTest {
     assertAll(
         () -> assertSame(catalog.resultSetCloseFailure, e,
             "the error that stopped the constructor"),
-        () -> assertEquals(1, catalog.statementCloseCalls, "Statement.close() calls"));
+        () -> assertTrue(catalog.statementClosed, "Statement closed"));
   }
 
   /**
    * A connection whose catalog query returns no rows, built from proxies so
    * that no server is needed. Each failure field, when set, makes the
-   * matching call throw it, and the close calls are counted.
+   * matching call throw it. The proxies follow the close contract of
+   * PgStatement and PgResultSet: once closed, they reject every call except
+   * close() and isClosed(), and closing the statement closes the result set
+   * that executeQuery returned.
    */
   private static final class Catalog {
     SQLException executeQueryFailure;
     SQLException nextFailure;
     SQLException resultSetCloseFailure;
-    int resultSetCloseCalls;
-    int statementCloseCalls;
+    SQLException statementCloseFailure;
+    boolean resultSetClosed;
+    boolean statementClosed;
+    private boolean resultSetReturned;
 
     BaseConnection connection() {
       BaseConnection[] connection = new BaseConnection[1];
@@ -101,34 +141,54 @@ class LargeObjectManagerInitTest {
           method.getName().equals("supportsSchemasInTableDefinitions") ? true : null);
       ResultSet resultSet = proxy(ResultSet.class, (p, method, args) -> {
         switch (method.getName()) {
-          case "next":
-            if (nextFailure != null) {
-              throw nextFailure;
-            }
-            return false;
           case "close":
-            resultSetCloseCalls++;
-            if (resultSetCloseFailure != null) {
-              throw resultSetCloseFailure;
-            }
+            closeResultSet();
             return null;
+          case "isClosed":
+            return resultSetClosed;
           default:
-            return defaultValue(method.getReturnType());
+            break;
         }
+        if (resultSetClosed) {
+          throw new SQLException("This ResultSet is closed.");
+        }
+        if (method.getName().equals("next")) {
+          if (nextFailure != null) {
+            throw nextFailure;
+          }
+          return false;
+        }
+        return defaultValue(method.getReturnType());
       });
       Statement statement = proxy(Statement.class, (p, method, args) -> {
         switch (method.getName()) {
-          case "executeQuery":
-            if (executeQueryFailure != null) {
-              throw executeQueryFailure;
-            }
-            return resultSet;
           case "close":
-            statementCloseCalls++;
+            if (!statementClosed) {
+              statementClosed = true;
+              if (resultSetReturned) {
+                closeResultSet();
+              }
+              if (statementCloseFailure != null) {
+                throw statementCloseFailure;
+              }
+            }
             return null;
+          case "isClosed":
+            return statementClosed;
           default:
-            return defaultValue(method.getReturnType());
+            break;
         }
+        if (statementClosed) {
+          throw new SQLException("This statement has been closed.");
+        }
+        if (method.getName().equals("executeQuery")) {
+          if (executeQueryFailure != null) {
+            throw executeQueryFailure;
+          }
+          resultSetReturned = true;
+          return resultSet;
+        }
+        return defaultValue(method.getReturnType());
       });
       connection[0] = proxy(BaseConnection.class, (p, method, args) -> {
         switch (method.getName()) {
@@ -145,6 +205,21 @@ class LargeObjectManagerInitTest {
         }
       });
       return connection[0];
+    }
+
+    /**
+     * Marks the result set closed before throwing resultSetCloseFailure, as
+     * PgResultSet.close() sets its rows to null first. Closing a closed
+     * result set does not throw.
+     */
+    private void closeResultSet() throws SQLException {
+      if (resultSetClosed) {
+        return;
+      }
+      resultSetClosed = true;
+      if (resultSetCloseFailure != null) {
+        throw resultSetCloseFailure;
+      }
     }
 
     private static <T> T proxy(Class<T> type, InvocationHandler handler) {
