@@ -157,7 +157,9 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
       return stream;
     } catch (SQLException | IOException e) {
       log(Level.FINE, "sslMode==PREFER, however non-SSL connection failed as well", e);
-      originalException.addSuppressed(e);
+      if (e != originalException) {
+        originalException.addSuppressed(e);
+      }
       if (originalException instanceof SQLException) {
         throw (SQLException) originalException;
       }
@@ -182,7 +184,9 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
       return stream;
     } catch (SQLException | IOException e) {
       log(Level.FINE, "sslMode==ALLOW, however SSL connection failed as well", e);
-      originalException.addSuppressed(e);
+      if (e != originalException) {
+        originalException.addSuppressed(e);
+      }
       if (originalException instanceof SQLException) {
         throw (SQLException) originalException;
       }
