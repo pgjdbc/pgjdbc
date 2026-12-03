@@ -198,8 +198,13 @@ public class PGStream implements Closeable, Flushable {
     this.maxSendBufferSize = maxSendBufferSize;
 
     Socket socket = createSocket(timeout);
-    changeSocket(socket);
-    setEncoding(Encoding.getJVMEncoding("UTF-8"));
+    try {
+      changeSocket(socket);
+      setEncoding(Encoding.getJVMEncoding("UTF-8"));
+    } catch (Exception e) {
+      closeAfterFailure(socket, e);
+      throw e;
+    }
   }
 
   @SuppressWarnings({"method.invocation", "initialization.fields.uninitialized"})
@@ -235,14 +240,34 @@ public class PGStream implements Closeable, Flushable {
     this.maxSendBufferSize = pgStream.maxSendBufferSize;
 
     Socket socket = createSocket(timeout);
-    changeSocket(socket);
-    setEncoding(Encoding.getJVMEncoding("UTF-8"));
-    // set the buffer sizes and timeout
-    socket.setReceiveBufferSize(receiveBufferSize);
-    socket.setSendBufferSize(sendBufferSize);
-    setNetworkTimeout(soTimeout);
-    socket.setKeepAlive(keepAlive);
-    socket.setTcpNoDelay(tcpNoDelay);
+    try {
+      changeSocket(socket);
+      setEncoding(Encoding.getJVMEncoding("UTF-8"));
+      // set the buffer sizes and timeout
+      socket.setReceiveBufferSize(receiveBufferSize);
+      socket.setSendBufferSize(sendBufferSize);
+      setNetworkTimeout(soTimeout);
+      socket.setKeepAlive(keepAlive);
+      socket.setTcpNoDelay(tcpNoDelay);
+    } catch (Exception e) {
+      closeAfterFailure(socket, e);
+      throw e;
+    }
+  }
+
+  /**
+   * Closes a socket that a constructor opened and could not finish setting
+   * up. The constructor throws, so the caller never gets a PGStream to close,
+   * and the socket stays open until it is garbage collected unless it is
+   * closed here. A failure to close is added to {@code failure} as
+   * suppressed, so the caller sees the error that stopped the setup.
+   */
+  private static void closeAfterFailure(Socket socket, Exception failure) {
+    try {
+      socket.close();
+    } catch (Exception e) {
+      failure.addSuppressed(e);
+    }
   }
 
   /**
