@@ -14,11 +14,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.postgresql.PGProperty;
 import org.postgresql.util.PSQLState;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.sql.DriverManager;
@@ -36,6 +39,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * IOException instance, Throwable.addSuppressed refuses to add it to itself,
  * and its IllegalArgumentException would end the attempt with SQLState 99999
  * instead.
+ *
+ * <p>With two hosts, the driver tries the second host after both attempts on
+ * the first host fail. This holds when the retry throws the same IOException
+ * instance, and when a socket throws the same IOException instance from
+ * close() that it threw while being set up.</p>
  */
 public class SslModeRetryFailureTest {
   /**
@@ -57,7 +65,7 @@ public class SslModeRetryFailureTest {
     IOException failure = firstFailure(timeout);
     FailingSockets sockets = new FailingSockets(failure, failure);
 
-    SQLException e = connect(sslmode, sockets);
+    SQLException e = connect(sslmode, sockets, 1);
 
     assertAll(
         () -> assertEquals(PSQLState.CONNECTION_UNABLE_TO_CONNECT.getState(),
@@ -74,7 +82,7 @@ public class SslModeRetryFailureTest {
     IOException retryFailure = new IOException("retry failed");
     FailingSockets sockets = new FailingSockets(failure, retryFailure);
 
-    SQLException e = connect(sslmode, sockets);
+    SQLException e = connect(sslmode, sockets, 1);
 
     assertAll(
         () -> assertEquals(PSQLState.CONNECTION_UNABLE_TO_CONNECT.getState(),
@@ -84,14 +92,69 @@ public class SslModeRetryFailureTest {
             "suppressed exceptions of the cause"));
   }
 
+  @Test
+  void theRetryFailingWithTheSameExceptionTriesTheRemainingHosts() {
+    IOException failure = new IOException("connection reset");
+    FailingSockets sockets = new FailingSockets(failure);
+
+    SQLException e = connect("allow", sockets, 2);
+
+    assertAll(
+        () -> assertEquals(PSQLState.CONNECTION_UNABLE_TO_CONNECT.getState(),
+            e.getSQLState(), "SQLState"),
+        () -> assertSame(failure, e.getCause(), "cause"),
+        () -> assertEquals(4, sockets.created.get(),
+            "sockets created: the first attempt and the retry on each host"));
+  }
+
+  /**
+   * A failure while opening the input stream reaches close() through the
+   * PGStream constructor. A failure while writing the startup message
+   * reaches it through ConnectionFactory.closeStream.
+   */
+  @ParameterizedTest
+  @EnumSource(Step.class)
+  void aCloseFailingWithTheSameExceptionTriesTheRemainingHosts(Step failingStep) {
+    // Each socket throws its own IOException, so only the close() trigger
+    // repeats an instance and the retry's identity check is not involved.
+    IOException[] failures = {
+        new IOException("first host, first attempt"),
+        new IOException("first host, retry"),
+        new IOException("second host, first attempt"),
+        new IOException("second host, retry"),
+    };
+    FailingSockets sockets = new FailingSockets(failures);
+    sockets.failingStep = failingStep;
+    sockets.closeThrowsTheSameFailure = true;
+
+    SQLException e = connect("allow", sockets, 2);
+
+    assertAll(
+        () -> assertEquals(PSQLState.CONNECTION_UNABLE_TO_CONNECT.getState(),
+            e.getSQLState(), "SQLState"),
+        () -> assertSame(failures[2], e.getCause(), "cause"),
+        () -> assertArrayEquals(new Throwable[]{failures[3]}, failures[2].getSuppressed(),
+            "suppressed exceptions of the cause"),
+        () -> assertEquals(4, sockets.created.get(),
+            "sockets created: the first attempt and the retry on each host"));
+  }
+
   private static IOException firstFailure(boolean timeout) {
     return timeout
         ? new SocketTimeoutException("SSL negotiation timed out")
         : new IOException("connection reset");
   }
 
-  private static SQLException connect(String sslmode, FailingSockets sockets) {
+  private static SQLException connect(String sslmode, FailingSockets sockets,
+      int hostCount) {
     String key = UUID.randomUUID().toString();
+    // The factory ignores the hosts. The driver records each host's failure
+    // in the JVM-wide GlobalHostStatusTracker, which multi-host URLs read, so
+    // every connection uses new host names that cannot exist.
+    StringBuilder hosts = new StringBuilder();
+    for (int i = 0; i < hostCount; i++) {
+      hosts.append(i == 0 ? "" : ",").append(key).append('-').append(i).append(".invalid");
+    }
     Properties props = new Properties();
     PGProperty.USER.set(props, "test");
     PGProperty.SSL_MODE.set(props, sslmode);
@@ -100,23 +163,28 @@ public class SslModeRetryFailureTest {
     PGProperty.SOCKET_FACTORY_ARG.set(props, key);
     BY_KEY.put(key, sockets);
     try {
-      // The factory ignores the host. The driver records the failure for the
-      // host in the JVM-wide GlobalHostStatusTracker, which multi-host URLs
-      // read, so the host is a name that cannot exist.
       return assertThrows(SQLException.class, () -> DriverManager.getConnection(
-          "jdbc:postgresql://sslretry.invalid/test", props).close());
+          "jdbc:postgresql://" + hosts + "/test", props).close());
     } finally {
       BY_KEY.remove(key);
     }
   }
 
+  /** The socket operation that throws the socket's failure. */
+  enum Step {
+    OPEN_INPUT_STREAM, WRITE
+  }
+
   /**
-   * The nth socket throws the nth failure when its input stream is opened.
-   * Sockets past the last failure throw the last one.
+   * The nth socket throws the nth failure at failingStep, and from close()
+   * too when closeThrowsTheSameFailure is set. Sockets past the last failure
+   * throw the last one.
    */
   private static final class FailingSockets {
     final IOException[] failures;
     final AtomicInteger created = new AtomicInteger();
+    Step failingStep = Step.OPEN_INPUT_STREAM;
+    boolean closeThrowsTheSameFailure;
 
     FailingSockets(IOException... failures) {
       this.failures = failures;
@@ -148,7 +216,40 @@ public class SslModeRetryFailureTest {
       return new CannedSocket(new byte[0]) {
         @Override
         public InputStream getInputStream() throws IOException {
-          throw failure;
+          if (sockets.failingStep == Step.OPEN_INPUT_STREAM) {
+            throw failure;
+          }
+          return super.getInputStream();
+        }
+
+        @Override
+        public OutputStream getOutputStream() throws IOException {
+          if (sockets.failingStep != Step.WRITE) {
+            return super.getOutputStream();
+          }
+          return new OutputStream() {
+            @Override
+            public void write(int b) throws IOException {
+              throw failure;
+            }
+
+            @Override
+            public void write(byte[] b, int off, int len) throws IOException {
+              throw failure;
+            }
+
+            @Override
+            public void flush() throws IOException {
+              throw failure;
+            }
+          };
+        }
+
+        @Override
+        public void close() throws IOException {
+          if (sockets.closeThrowsTheSameFailure) {
+            throw failure;
+          }
         }
       };
     }
