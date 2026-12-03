@@ -201,9 +201,9 @@ public class PGStream implements Closeable, Flushable {
     try {
       changeSocket(socket);
       setEncoding(Encoding.getJVMEncoding("UTF-8"));
-    } catch (Exception e) {
-      closeAfterFailure(socket, e);
-      throw e;
+    } catch (Throwable t) {
+      closeAfterFailure(socket, t);
+      throw t;
     }
   }
 
@@ -249,24 +249,25 @@ public class PGStream implements Closeable, Flushable {
       setNetworkTimeout(soTimeout);
       socket.setKeepAlive(keepAlive);
       socket.setTcpNoDelay(tcpNoDelay);
-    } catch (Exception e) {
-      closeAfterFailure(socket, e);
-      throw e;
+    } catch (Throwable t) {
+      closeAfterFailure(socket, t);
+      throw t;
     }
   }
 
   /**
-   * Closes a socket that a constructor opened and could not finish setting
-   * up. The constructor throws, so the caller never gets a PGStream to close,
-   * and the socket stays open until it is garbage collected unless it is
-   * closed here. A failure to close is added to {@code failure} as
-   * suppressed, so the caller sees the error that stopped the setup.
+   * Attempts to close a socket after a failure while connecting it or
+   * setting it up. A close failure is added to {@code failure} as
+   * suppressed, unless it is {@code failure} itself, which
+   * {@link Throwable#addSuppressed} refuses.
    */
-  private static void closeAfterFailure(Socket socket, Exception failure) {
+  private static void closeAfterFailure(Socket socket, Throwable failure) {
     try {
       socket.close();
-    } catch (Exception e) {
-      failure.addSuppressed(e);
+    } catch (Throwable e) {
+      if (e != failure) {
+        failure.addSuppressed(e);
+      }
     }
   }
 
@@ -364,13 +365,9 @@ public class PGStream implements Closeable, Flushable {
         socket.connect(address, timeout);
       }
       return socket;
-    } catch ( Exception ex ) {
+    } catch (Throwable ex) {
       if (socket != null) {
-        try {
-          socket.close();
-        } catch ( Exception ex1 ) {
-          ex.addSuppressed(ex1);
-        }
+        closeAfterFailure(socket, ex);
       }
       throw ex;
     }

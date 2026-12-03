@@ -77,16 +77,23 @@ public abstract class ConnectionFactory {
   public abstract QueryExecutor openConnectionImpl(HostSpec[] hostSpecs, Properties info) throws SQLException;
 
   /**
-   * Safely close the given stream.
+   * Closes the stream after {@code baseThrowable} stopped the connection
+   * attempt. An {@link IOException} from closing it is added to
+   * {@code baseThrowable} as suppressed, unless it is
+   * {@code baseThrowable} itself, which {@link Throwable#addSuppressed}
+   * refuses.
    *
-   * @param newStream The stream to close.
+   * @param newStream the stream to close, or {@code null}
+   * @param baseThrowable the failure that stopped the connection attempt
    */
   protected void closeStream(@Nullable PGStream newStream, Throwable baseThrowable) {
     if (newStream != null) {
       try {
         newStream.close();
       } catch (IOException e) {
-        e.addSuppressed(baseThrowable);
+        if (e != baseThrowable) {
+          baseThrowable.addSuppressed(e);
+        }
       }
     }
   }
