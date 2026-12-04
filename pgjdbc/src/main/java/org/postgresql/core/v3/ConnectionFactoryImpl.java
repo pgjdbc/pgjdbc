@@ -328,7 +328,9 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
             PSQLState.PROTOCOL_VIOLATION, e);
       }
       throw e;
-    } catch (Exception e) {
+    } catch (Throwable e) {
+      // The caller gets no stream to close, so the stream is closed here for
+      // any throwable, including an Error. Otherwise its socket stays open.
       closeStream(newStream, e);
       throw e;
     }
@@ -436,6 +438,9 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
         // Added by Peter Mount <peter@retep.org.uk>
         // ConnectException is thrown when the connection cannot be made.
         // we trap this an return a more meaningful message for the end user
+        // tryConnect closes its own stream, but a step after it can throw a
+        // ConnectException too, and its socket stays open unless closed here.
+        closeStream(newStream, cex);
         GlobalHostStatusTracker.reportHostStatus(hostSpec, HostStatus.ConnectFail);
         knownStates.put(hostSpec, HostStatus.ConnectFail);
         if (hostIter.hasNext()) {
@@ -467,6 +472,12 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
           continue;
         }
         throw se;
+      } catch (RuntimeException | Error t) {
+        // The caller gets no connection to close, so the stream is closed
+        // here for a RuntimeException or an Error too. Otherwise its socket
+        // stays open.
+        closeStream(newStream, t);
+        throw t;
       }
     }
     throw new PSQLException(GT
