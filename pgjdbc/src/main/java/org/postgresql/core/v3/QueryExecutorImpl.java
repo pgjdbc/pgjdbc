@@ -348,6 +348,13 @@ public class QueryExecutorImpl extends QueryExecutorBase {
       handler.handleError(
           new PSQLException(GT.tr("An I/O error occurred while sending to the backend."),
               PSQLState.CONNECTION_FAILURE, e));
+    } catch (RuntimeException e) {
+      // The send buffer can hold part of a message, or the reply can be partly unread.
+      abort();
+      throw e;
+    } catch (Error e) {
+      abort();
+      throw e;
     }
 
     try {
@@ -525,6 +532,13 @@ public class QueryExecutorImpl extends QueryExecutorBase {
       handler.handleError(
           new PSQLException(GT.tr("An I/O error occurred while sending to the backend."),
               PSQLState.CONNECTION_FAILURE, e));
+    } catch (RuntimeException e) {
+      // The send buffer can hold part of a message, or the reply can be partly unread.
+      abort();
+      throw e;
+    } catch (Error e) {
+      abort();
+      throw e;
     }
 
     try {
@@ -2497,6 +2511,13 @@ public class QueryExecutorImpl extends QueryExecutorBase {
       handler.handleError(
           new PSQLException(GT.tr("An I/O error occurred while sending to the backend."),
               PSQLState.CONNECTION_FAILURE, e));
+    } catch (RuntimeException e) {
+      // The send buffer can hold part of a message, or the reply can be partly unread.
+      abort();
+      throw e;
+    } catch (Error e) {
+      abort();
+      throw e;
     }
 
     handler.handleCompletion();
