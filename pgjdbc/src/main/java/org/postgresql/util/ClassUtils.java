@@ -32,7 +32,10 @@ public final class ClassUtils {
    * @param driverClassLoader the driver's own classloader
    * @param <T> the expected type
    * @return the loaded class as a subclass of the expected type
-   * @throws ClassNotFoundException if none of the classloaders can find the class
+   * @throws ClassNotFoundException if none of the classloaders can find the
+   *     class: the first classloader's exception, with each distinct later
+   *     failure added as suppressed, or a new one if there was no classloader
+   *     to try
    */
   public static <T> Class<? extends T> forName(String className, Class<T> expectedClass,
       ClassLoaderStrategy strategy, @Nullable ClassLoader driverClassLoader)
@@ -43,9 +46,13 @@ public final class ClassUtils {
       try {
         return Class.forName(className, false, classLoader).asSubclass(expectedClass);
       } catch (ClassNotFoundException e) {
+        // Throwable.addSuppressed throws IllegalArgumentException when given
+        // the exception itself, and the caller would get that instead of the
+        // ClassNotFoundException. Two classloaders can throw one instance, for
+        // example a child that rethrows its parent's cached failure.
         if (firstFailure == null) {
           firstFailure = e;
-        } else {
+        } else if (e != firstFailure) {
           firstFailure.addSuppressed(e);
         }
       }
