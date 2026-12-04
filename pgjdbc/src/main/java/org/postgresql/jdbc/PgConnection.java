@@ -1546,6 +1546,10 @@ public class PgConnection implements BaseConnection {
   public Array createArrayOf(String typeName, @Nullable Object elements) throws SQLException {
     checkClosed();
 
+    if (elements instanceof Object[]) {
+      ArrayEncoding.checkNoSqlArrayElements(typeName, (Object[]) elements);
+    }
+
     final TypeInfo typeInfo = getTypeInfo();
 
     final int oid = typeInfo.getPGArrayType(typeName);
