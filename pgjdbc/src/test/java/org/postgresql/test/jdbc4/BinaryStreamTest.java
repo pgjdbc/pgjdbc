@@ -5,6 +5,7 @@
 
 package org.postgresql.test.jdbc4;
 
+import org.postgresql.PGProperty;
 import org.postgresql.test.TestUtil;
 import org.postgresql.test.jdbc2.BaseTest4;
 
@@ -12,10 +13,13 @@ import org.junit.Assert;
 import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Properties;
 import java.util.Random;
 
 public class BinaryStreamTest extends BaseTest4 {
@@ -159,5 +163,31 @@ public class BinaryStreamTest extends BaseTest4 {
     byte[] data = getTestData(200 * 1024);
     insertStreamUnknownLength(data);
     validateContent(data);
+  }
+
+  @Test
+  public void runtimeExceptionFromStreamClosesConnection() throws Exception {
+    Properties props = new Properties();
+    PGProperty.PREFER_QUERY_MODE.set(props, "extended");
+    InputStream failing = new InputStream() {
+      private int count;
+
+      @Override
+      public int read() {
+        if (++count > 1000) {
+          throw new IllegalStateException("stream failed");
+        }
+        return 0;
+      }
+    };
+    Connection conn = TestUtil.openDB(props);
+    try {
+      PreparedStatement ps = conn.prepareStatement(TestUtil.insertSQL("images", "img", "?"));
+      ps.setBinaryStream(1, failing, 2000);
+      Assert.assertThrows(IllegalStateException.class, ps::executeUpdate);
+      Assert.assertTrue("connection must be closed after a partly sent Bind", conn.isClosed());
+    } finally {
+      conn.close();
+    }
   }
 }
