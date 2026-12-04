@@ -30,19 +30,10 @@ import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * An IOException that stops the first attempt and again stops the sslmode
- * retry ends the connection attempt with SQLState 08001 and the first
- * attempt's IOException as the cause. When the retry throws the same
- * IOException instance, Throwable.addSuppressed refuses to add it to itself,
- * and its IllegalArgumentException would end the attempt with SQLState 99999
- * instead.
- *
- * <p>With two hosts, the driver tries the second host after both attempts on
- * the first host fail. This holds when the retry throws the same IOException
- * instance, and when closing an attempt throws the IOException that stopped
- * it again: from the socket's close() after the socket's setup failed, or
- * from the flush in PGStream.close() after writing the startup message
- * failed.</p>
+ * A connection attempt in which every socket fails with an IOException, on
+ * the first attempt and on the sslmode retry, ends with SQLState 08001 after
+ * the driver has tried every host. The cause is the IOException that stopped
+ * the first attempt on the last host.
  */
 class SslModeRetryFailureTest {
   @ParameterizedTest
@@ -100,12 +91,12 @@ class SslModeRetryFailureTest {
   }
 
   /**
-   * With OPEN_INPUT_STREAM, the PGStream constructor's closeAfterFailure
-   * calls the socket's close(), which throws the setup failure again. With
-   * WRITE, the startup message stays in the PGStream's buffer after the
-   * write fails. ConnectionFactory.closeStream then closes the PGStream,
-   * which flushes the unsent bytes and throws the same failure again before
-   * it reaches the socket's close().
+   * With OPEN_INPUT_STREAM, the PGStream constructor closes the socket, and
+   * the socket's close() throws the setup failure again. With WRITE, the
+   * startup message stays in the PGStream's buffer after the write fails.
+   * ConnectionFactory.closeStream then closes the PGStream, which flushes the
+   * unsent bytes and throws the same failure again before it reaches the
+   * socket's close().
    */
   @ParameterizedTest
   @EnumSource(Step.class)
