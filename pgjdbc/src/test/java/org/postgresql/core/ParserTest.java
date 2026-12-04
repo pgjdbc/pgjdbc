@@ -330,4 +330,49 @@ public class ParserTest {
       }
     }
   }
+
+  @Test
+  public void quoteContinuationKeepsStringMode() throws SQLException {
+    String[] sqls = {
+        "SELECT E'a''b\\' ?? {fn ucase(x)} ; \\'c'",
+        "SELECT E'a'\n'b\\' ?? {fn ucase(x)} ; \\'c'",
+        "SELECT E'a' -- comment\n  'b\\' ?? {fn ucase(x)} ; \\'c'",
+        "SELECT 'a''b'' ?? {fn ucase(x)} ; '",
+    };
+    for (String sql : sqls) {
+      assertEquals(sql, Parser.replaceProcessing(sql, true, true));
+      List<NativeQuery> queries = Parser.parseJdbcSql(sql, true, true, true, true);
+      assertEquals(sql, 1, queries.size());
+      assertEquals(sql, 0, queries.get(0).bindPositions.length);
+      assertEquals(sql, queries.get(0).nativeSql);
+    }
+  }
+
+  @Test
+  public void quoteWithoutContinuationEndsString() throws SQLException {
+    String[] sqls = {
+        "SELECT 'a' 'b', ?",
+        "SELECT 'a' -- 'b'\n, ?",
+        "SELECT 'a'\n- 'b', ?",
+    };
+    for (String sql : sqls) {
+      List<NativeQuery> queries = Parser.parseJdbcSql(sql, true, true, true, true);
+      assertEquals(sql, 1, queries.get(0).bindPositions.length);
+    }
+  }
+
+  @Test
+  public void escapeStringAfterSeparator() throws SQLException {
+    String[] separators = {
+        " ",
+        "\u000b", // vertical tab, whitespace for the backend since PostgreSQL 17
+        "x\ud800", // unpaired surrogate, sent as ?
+    };
+    for (String separator : separators) {
+      String sql = "SELECT" + separator + "E'\\' ? --' AS note WHERE 'a' = ?";
+      NativeQuery query = Parser.parseJdbcSql(sql, true, true, true, true).get(0);
+      assertEquals(sql, 1, query.bindPositions.length);
+      assertEquals(sql.substring(0, sql.length() - 1) + "$1", query.nativeSql);
+    }
+  }
 }
