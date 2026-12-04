@@ -278,4 +278,56 @@ public class ParserTest {
         () -> Parser.replaceProcessing("{fn lcase(a) || '}", true, true));
     assertEquals(PSQLState.SYNTAX_ERROR.getState(), e.getSQLState());
   }
+
+  @Test
+  public void dollarQuoteTagWithNonAsciiCharacter() throws SQLException {
+    String[] tags = {
+        "q",
+        "\u00e9", // e with acute accent
+        "\u00a7", // section sign
+        "\u00a0", // no-break space
+        "\u2003", // em space
+        "\ud840\udc00", // CJK letter outside the BMP
+        "q\u00d7", // q and multiplication sign
+    };
+    for (String tag : tags) {
+      String sql = "SELECT $" + tag + "${oj x$" + tag + "}$ || ? ; --$" + tag + "$";
+      assertEquals(sql, Parser.replaceProcessing(sql, true, true));
+      List<NativeQuery> queries = Parser.parseJdbcSql(sql, true, true, true, true);
+      assertEquals(sql, 1, queries.size());
+      assertEquals(sql, 0, queries.get(0).bindPositions.length);
+    }
+  }
+
+  @Test
+  public void dollarsAfterNonAsciiCharacterDoNotStartString() throws SQLException {
+    String[] chars = {
+        "\u00a7", // section sign
+        "\u00e9", // e with acute accent
+        "\ud840\udc00", // CJK letter outside the BMP
+    };
+    for (String c : chars) {
+      String sql = "SELECT 1 AS a" + c + "$$, ? AS b, 2 AS c$$";
+      List<NativeQuery> queries = Parser.parseJdbcSql(sql, true, true, true, true);
+      assertEquals(sql, 1, queries.get(0).bindPositions.length);
+    }
+  }
+
+  @Test
+  public void unpairedSurrogateIsNotAnIdentifierCharacter() throws SQLException {
+    // The driver sends an unpaired surrogate as ?, an operator character for the backend.
+    String[] surrogates = {
+        "\ud800", // high surrogate without a low surrogate
+        "\udc00", // low surrogate without a high surrogate
+    };
+    for (String c : surrogates) {
+      String sql = "SELECT x" + c + "$$k{oj b$}$ AS a, ? AS b --$$";
+      assertEquals(sql, Parser.replaceProcessing(sql, true, true));
+      assertEquals(0, Parser.parseJdbcSql(sql, true, true, true, true).get(0).bindPositions.length);
+      for (String tag : new String[]{"$" + c + "$", "$q" + c + "$"}) {
+        sql = "SELECT " + tag + " ? " + tag;
+        assertEquals(sql, 1, Parser.parseJdbcSql(sql, true, true, true, true).get(0).bindPositions.length);
+      }
+    }
+  }
 }
