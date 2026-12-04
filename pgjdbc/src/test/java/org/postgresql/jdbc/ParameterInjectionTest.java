@@ -19,6 +19,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.Properties;
 
 public class ParameterInjectionTest {
@@ -164,6 +165,27 @@ public class ParameterInjectionTest {
         assertEquals(value, rs.getString(1));
       }
       conn.rollback();
+    }
+  }
+
+  @Test
+  public void simpleModeYenSignInEucJp() throws SQLException {
+    Properties props = new Properties();
+    PGProperty.PREFER_QUERY_MODE.set(props, "simple");
+    PGProperty.ALLOW_ENCODING_CHANGES.set(props, true);
+    String value = "\u00a5'), (SELECT $$injected$$) --"; // yen sign
+    try (Connection conn = TestUtil.openDB(props);
+         Statement setStmt = conn.createStatement()) {
+      // PostgreSQL 19 refuses standard_conforming_strings = off.
+      assumeFalse(TestUtil.haveMinimumServerVersion(conn, 190000));
+      setStmt.execute("SET standard_conforming_strings = off");
+      setStmt.execute("SET client_encoding = 'EUC_JP'");
+      PreparedStatement stmt = conn.prepareStatement("SELECT ?");
+      stmt.setString(1, value);
+      try (ResultSet rs = stmt.executeQuery()) {
+        assertTrue(rs.next());
+        assertEquals(1, rs.getMetaData().getColumnCount(), "number of result columns must match");
+      }
     }
   }
 }
