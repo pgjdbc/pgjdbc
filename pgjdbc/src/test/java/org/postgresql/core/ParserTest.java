@@ -18,6 +18,7 @@ import org.junit.Ignore;
 import org.junit.Test;
 
 import java.sql.SQLException;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -428,5 +429,18 @@ public class ParserTest {
       assertEquals(sql, 1, query.bindPositions.length);
       assertEquals(sql.substring(0, sql.length() - 1) + "$1", query.nativeSql);
     }
+  }
+
+  @Test
+  @SuppressWarnings("deprecation")
+  public void escapedFunctionSubtractsArgumentInParentheses() throws Exception {
+    assertEquals("substring(c from (length(c)+1-(-1)))",
+        Parser.replaceProcessing("{fn right(c,-1)}", true, true));
+    assertEquals("extract( day from ((d)-(-1)))",
+        Parser.replaceProcessing("{fn timestampdiff(SQL_TSI_DAY,-1,d)}", true, true));
+    assertEquals("substring(c from (length(c)+1-(-1)))",
+        org.postgresql.jdbc.EscapedFunctions.sqlright(Arrays.asList("c", "-1")));
+    assertEquals("extract( day from ((d)-(-1)))",
+        org.postgresql.jdbc.EscapedFunctions.sqltimestampdiff(Arrays.asList("SQL_TSI_DAY", "-1", "d")));
   }
 }
