@@ -26,10 +26,7 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.sql.DriverManager;
 import java.sql.SQLException;
-import java.util.Map;
 import java.util.Properties;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -47,14 +44,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * from the flush in PGStream.close() after writing the startup message
  * failed.</p>
  */
-public class SslModeRetryFailureTest {
-  /**
-   * The driver creates the socket factory from its class name and passes it
-   * only string properties, so the factory finds its socket source by the
-   * key passed as socketFactoryArg.
-   */
-  private static final Map<String, FailingSockets> BY_KEY = new ConcurrentHashMap<>();
-
+class SslModeRetryFailureTest {
   @ParameterizedTest
   @CsvSource({
       // A plain IOException makes sslmode=allow retry with SSL.
@@ -152,7 +142,7 @@ public class SslModeRetryFailureTest {
 
   private static SQLException connect(String sslmode, FailingSockets sockets,
       int hostCount) {
-    String key = UUID.randomUUID().toString();
+    String key = KeyedSocketFactory.register(sockets::next);
     // The factory ignores the hosts. The driver records each host's failure
     // in the JVM-wide GlobalHostStatusTracker, which multi-host URLs read, so
     // every connection uses new host names that cannot exist.
@@ -164,14 +154,13 @@ public class SslModeRetryFailureTest {
     PGProperty.USER.set(props, "test");
     PGProperty.SSL_MODE.set(props, sslmode);
     PGProperty.GSS_ENC_MODE.set(props, "disable");
-    PGProperty.SOCKET_FACTORY.set(props, FailingSocketFactory.class.getName());
+    PGProperty.SOCKET_FACTORY.set(props, KeyedSocketFactory.class.getName());
     PGProperty.SOCKET_FACTORY_ARG.set(props, key);
-    BY_KEY.put(key, sockets);
     try {
       return assertThrows(SQLException.class, () -> DriverManager.getConnection(
           "jdbc:postgresql://" + hosts + "/test", props).close());
     } finally {
-      BY_KEY.remove(key);
+      KeyedSocketFactory.unregister(key);
     }
   }
 
@@ -198,30 +187,13 @@ public class SslModeRetryFailureTest {
     IOException failureFor(int socketIndex) {
       return failures[Math.min(socketIndex, failures.length - 1)];
     }
-  }
 
-  /**
-   * The driver loads this class through the socketFactory property and calls
-   * only {@link #createSocket()}. It looks up the constructor with
-   * Class.getConstructor, which finds only public constructors. Checkstyle
-   * rejects a public constructor inside a class that is not public, so the
-   * test class is public too.
-   */
-  public static class FailingSocketFactory extends CannedSocketFactory {
-    private final FailingSockets sockets;
-
-    public FailingSocketFactory(String key) {
-      super(new byte[0]);
-      this.sockets = BY_KEY.get(key);
-    }
-
-    @Override
-    public Socket createSocket() {
-      IOException failure = sockets.failureFor(sockets.created.getAndIncrement());
-      return new CannedSocket(new byte[0]) {
+    Socket next() {
+      IOException failure = failureFor(created.getAndIncrement());
+      return new CannedSocketFactory.CannedSocket(new byte[0]) {
         @Override
         public InputStream getInputStream() throws IOException {
-          if (sockets.failingStep == Step.OPEN_INPUT_STREAM) {
+          if (failingStep == Step.OPEN_INPUT_STREAM) {
             throw failure;
           }
           return super.getInputStream();
@@ -229,7 +201,7 @@ public class SslModeRetryFailureTest {
 
         @Override
         public OutputStream getOutputStream() throws IOException {
-          if (sockets.failingStep != Step.WRITE) {
+          if (failingStep != Step.WRITE) {
             return super.getOutputStream();
           }
           return new OutputStream() {
@@ -252,7 +224,7 @@ public class SslModeRetryFailureTest {
 
         @Override
         public void close() throws IOException {
-          if (sockets.closeThrowsTheSameFailure) {
+          if (closeThrowsTheSameFailure) {
             throw failure;
           }
         }
