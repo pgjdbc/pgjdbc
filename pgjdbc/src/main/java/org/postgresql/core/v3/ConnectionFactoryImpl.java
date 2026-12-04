@@ -43,6 +43,7 @@ import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
 import org.postgresql.util.ServerErrorMessage;
 import org.postgresql.util.internal.Nullness;
+import org.postgresql.util.internal.Throwables;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
@@ -157,9 +158,7 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
       return stream;
     } catch (SQLException | IOException e) {
       log(Level.FINE, "sslMode==PREFER, however non-SSL connection failed as well", e);
-      if (e != originalException) {
-        originalException.addSuppressed(e);
-      }
+      Throwables.addSuppressed(originalException, e);
       if (originalException instanceof SQLException) {
         throw (SQLException) originalException;
       }
@@ -184,9 +183,7 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
       return stream;
     } catch (SQLException | IOException e) {
       log(Level.FINE, "sslMode==ALLOW, however SSL connection failed as well", e);
-      if (e != originalException) {
-        originalException.addSuppressed(e);
-      }
+      Throwables.addSuppressed(originalException, e);
       if (originalException instanceof SQLException) {
         throw (SQLException) originalException;
       }

@@ -15,6 +15,7 @@ import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
 import org.postgresql.util.internal.PgBufferedOutputStream;
 import org.postgresql.util.internal.SourceStreamIOException;
+import org.postgresql.util.internal.Throwables;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.ietf.jgss.GSSContext;
@@ -202,7 +203,7 @@ public class PGStream implements Closeable, Flushable {
       changeSocket(socket);
       setEncoding(Encoding.getJVMEncoding("UTF-8"));
     } catch (Throwable t) {
-      closeAfterFailure(socket, t);
+      Throwables.closeAfterFailure(socket, t);
       throw t;
     }
   }
@@ -250,24 +251,8 @@ public class PGStream implements Closeable, Flushable {
       socket.setKeepAlive(keepAlive);
       socket.setTcpNoDelay(tcpNoDelay);
     } catch (Throwable t) {
-      closeAfterFailure(socket, t);
+      Throwables.closeAfterFailure(socket, t);
       throw t;
-    }
-  }
-
-  /**
-   * Attempts to close a socket after a failure while connecting it or
-   * setting it up. A close failure is added to {@code failure} as
-   * suppressed, unless it is {@code failure} itself, which
-   * {@link Throwable#addSuppressed} refuses.
-   */
-  private static void closeAfterFailure(Socket socket, Throwable failure) {
-    try {
-      socket.close();
-    } catch (Throwable e) {
-      if (e != failure) {
-        failure.addSuppressed(e);
-      }
     }
   }
 
@@ -366,9 +351,7 @@ public class PGStream implements Closeable, Flushable {
       }
       return socket;
     } catch (Throwable ex) {
-      if (socket != null) {
-        closeAfterFailure(socket, ex);
-      }
+      Throwables.closeAfterFailure(socket, ex);
       throw ex;
     }
   }

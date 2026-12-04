@@ -12,10 +12,10 @@ import org.postgresql.util.GT;
 import org.postgresql.util.HostSpec;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
+import org.postgresql.util.internal.Throwables;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
-import java.io.IOException;
 import java.sql.SQLException;
 import java.util.Properties;
 
@@ -78,23 +78,14 @@ public abstract class ConnectionFactory {
 
   /**
    * Closes the stream after {@code baseThrowable} stopped the connection
-   * attempt. An {@link IOException} from closing it is added to
-   * {@code baseThrowable} as suppressed, unless it is
-   * {@code baseThrowable} itself, which {@link Throwable#addSuppressed}
-   * refuses.
+   * attempt. Any {@link Throwable} from closing it, including an
+   * {@link Error}, is added to {@code baseThrowable} as suppressed, unless
+   * it is {@code baseThrowable} itself.
    *
    * @param newStream the stream to close, or {@code null}
    * @param baseThrowable the failure that stopped the connection attempt
    */
   protected void closeStream(@Nullable PGStream newStream, Throwable baseThrowable) {
-    if (newStream != null) {
-      try {
-        newStream.close();
-      } catch (IOException e) {
-        if (e != baseThrowable) {
-          baseThrowable.addSuppressed(e);
-        }
-      }
-    }
+    Throwables.closeAfterFailure(newStream, baseThrowable);
   }
 }

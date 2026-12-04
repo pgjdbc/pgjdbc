@@ -13,12 +13,13 @@ import org.postgresql.util.HostSpec;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.Socket;
 import java.util.Properties;
 
 /**
  * ConnectionFactory.closeStream keeps the failure that stopped the
- * connection attempt and adds an IOException from closing the stream to it
+ * connection attempt and adds any exception from closing the stream to it
  * as suppressed.
  */
 class ConnectionFactoryCloseStreamTest {
@@ -48,7 +49,44 @@ class ConnectionFactoryCloseStreamTest {
     assertArrayEquals(new Throwable[0], failure.getSuppressed(), "suppressed exceptions");
   }
 
-  private static PGStream streamThatFailsToClose(IOException closeFailure)
+  @Test
+  void anUncheckedCloseFailureIsAddedToTheFailureThatStoppedTheAttempt()
+      throws IOException {
+    IOException failure = new IOException("startup failed");
+    UncheckedIOException closeFailure =
+        new UncheckedIOException(new IOException("close failed"));
+    // Built outside assertDoesNotThrow, so a setup failure cannot be
+    // mistaken for a failure of closeStream.
+    PGStream stream = streamThatFailsToClose(closeFailure);
+
+    assertDoesNotThrow(
+        () -> new TestConnectionFactory().closeStream(stream, failure));
+
+    assertArrayEquals(new Throwable[]{closeFailure}, failure.getSuppressed(),
+        "suppressed exceptions");
+  }
+
+  @Test
+  void anErrorFromCloseIsAddedToTheFailureThatStoppedTheAttempt()
+      throws IOException {
+    IOException failure = new IOException("startup failed");
+    Error closeFailure =
+        new PGStreamConstructorTest.InjectedError("close failed");
+    PGStream stream = streamThatFailsToClose(closeFailure);
+
+    assertDoesNotThrow(
+        () -> new TestConnectionFactory().closeStream(stream, failure));
+
+    assertArrayEquals(new Throwable[]{closeFailure}, failure.getSuppressed(),
+        "suppressed exceptions");
+  }
+
+  /**
+   * Returns a stream whose socket throws {@code closeFailure} from close().
+   * {@code closeFailure} must be an IOException, a RuntimeException or an
+   * Error.
+   */
+  private static PGStream streamThatFailsToClose(Throwable closeFailure)
       throws IOException {
     CannedSocketFactory factory = new CannedSocketFactory(new byte[0]) {
       @Override
@@ -56,7 +94,13 @@ class ConnectionFactoryCloseStreamTest {
         return new CannedSocket(new byte[0]) {
           @Override
           public void close() throws IOException {
-            throw closeFailure;
+            if (closeFailure instanceof IOException) {
+              throw (IOException) closeFailure;
+            }
+            if (closeFailure instanceof RuntimeException) {
+              throw (RuntimeException) closeFailure;
+            }
+            throw (Error) closeFailure;
           }
         };
       }
