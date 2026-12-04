@@ -62,10 +62,16 @@ class ClassLoaderStrategyTest {
   void dropsNullClassLoaders() {
     ClassLoader driver = new ClassLoader() {
     };
+    ClassLoader context = new ClassLoader() {
+    };
     assertEquals(Collections.singletonList(driver),
         ClassLoaderStrategy.DRIVER_FIRST.classLoaders(driver, null));
     assertEquals(Collections.singletonList(driver),
         ClassLoaderStrategy.CONTEXT_FIRST.classLoaders(null, driver));
+    assertEquals(Collections.singletonList(context),
+        ClassLoaderStrategy.DRIVER_FIRST.classLoaders(null, context));
+    assertEquals(Collections.singletonList(driver),
+        ClassLoaderStrategy.CONTEXT_FIRST.classLoaders(driver, null));
     assertEquals(Collections.emptyList(),
         ClassLoaderStrategy.DRIVER.classLoaders(null, null));
     assertEquals(Collections.emptyList(),

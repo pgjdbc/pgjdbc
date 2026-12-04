@@ -8,6 +8,7 @@ package org.postgresql.util;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -142,6 +143,34 @@ class ClassUtilsTest {
     assertSame(contextFailure, suppressed[0]);
   }
 
+  @Test
+  void noClassLoaderToTryThrowsNewClassNotFoundException() {
+    // DRIVER with a null driver classloader leaves no classloader to try.
+    ClassNotFoundException thrown = assertThrows(ClassNotFoundException.class,
+        () -> ClassUtils.forName(MISSING, Object.class,
+            ClassLoaderStrategy.DRIVER, null));
+    assertEquals(MISSING, thrown.getMessage());
+    assertEquals(0, thrown.getSuppressed().length);
+    assertNull(thrown.getCause());
+  }
+
+  @Test
+  void laterFailureIsAddedAfterExistingSuppressed() {
+    ClassNotFoundException earlier = new ClassNotFoundException(MISSING);
+    ClassNotFoundException driverFailure = new ClassNotFoundException(MISSING);
+    driverFailure.addSuppressed(earlier);
+    ClassNotFoundException contextFailure = new ClassNotFoundException(MISSING);
+    ClassNotFoundException thrown = forNameMissing(
+        ClassLoaderStrategy.DRIVER_FIRST,
+        new FailingClassLoader(driverFailure),
+        new FailingClassLoader(contextFailure));
+    assertSame(driverFailure, thrown);
+    Throwable[] suppressed = thrown.getSuppressed();
+    assertEquals(2, suppressed.length);
+    assertSame(earlier, suppressed[0]);
+    assertSame(contextFailure, suppressed[1]);
+  }
+
   /**
    * Looks up {@link #MISSING} with the given driver classloader and the given
    * classloader as the thread context classloader, which is restored after.
@@ -209,8 +238,9 @@ class ClassUtilsTest {
 
   /**
    * Throws the one {@link ClassNotFoundException} instance it was given for
-   * every lookup of {@link #MISSING}, and counts those lookups. Its parent is
-   * the bootstrap classloader, so {@link #MISSING} never reaches a JDK loader.
+   * every lookup of {@link #MISSING}, and counts those lookups. It throws
+   * before delegating, so {@link #MISSING} never reaches a JDK loader; other
+   * names go to the bootstrap classloader.
    */
   private static final class FailingClassLoader extends ClassLoader {
     private final ClassNotFoundException failure;
