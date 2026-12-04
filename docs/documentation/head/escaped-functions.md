@@ -17,7 +17,7 @@ values. The appendix C of the JDBC specification describes the functions.
 Some functions in the following tables are translated but not reported as supported
 because they are duplicating or changing their order of the arguments. While this
 is harmless for literal values or columns, it will cause problems when using
-prepared statements. For example "`{fn right(?,?)}`" will be translated to "`substring(? from (length(?)+1-?))`".
+prepared statements. For example "`{fn right(?,?)}`" will be translated to "`substring(? from (length(?)+1-(?)))`".
 As you can see the translated SQL requires more parameters than before the
 translation but the driver will not automatically handle this.
 
@@ -277,7 +277,7 @@ duplicate and change the order of the arguments.</td>
     <tr>
       <td>right(arg1,arg2)</td>
       <td>no</td>
-      <td>substring(arg1 from (length(arg1)+1-arg2))</td>
+      <td>substring(arg1 from (length(arg1)+1-(arg2)))</td>
       <td>Not reported as supported since arg2 is duplicated.</td>
     </tr>
     <tr>
@@ -440,7 +440,7 @@ is not implemented since backend does not support it</td>
       <td>timestampdiff(argIntervalType,argTimeStamp1,argTimeStamp2)</td>
       <td>not</td>
       <td>extract((interval according to argIntervalType) from
-argTimeStamp2-argTimeStamp1 )</td>
+(argTimeStamp2)-(argTimeStamp1) )</td>
       <td>only an argIntervalType value of SQL_TSI_FRAC_SECOND, SQL_TSI_FRAC_MINUTE, SQL_TSI_FRAC_HOUR
 or SQL_TSI_FRAC_DAY is supported </td>
     </tr>
