@@ -6,6 +6,8 @@ clone_depth: 1
 environment:
   # Gradle has to run on Java 11. The tests still run on Java 8 through a toolchain.
   JAVA_HOME: 'C:\Program Files\Java\jdk11'
+  # Early JDK 11 builds fail the TLS 1.3 handshake with Maven Central.
+  JAVA_TOOL_OPTIONS: -Djdk.tls.client.protocols=TLSv1.2
   PGUSER: postgres
   PGPASSWORD: Password12!
   matrix:
