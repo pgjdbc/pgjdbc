@@ -4,7 +4,10 @@ configuration: Release
 
 clone_depth: 1
 environment:
-  JAVA_HOME: 'C:\Program Files\Java\jdk1.8.0'
+  # Gradle has to run on Java 17. The tests still run on Java 8 through a toolchain.
+  JAVA_HOME: 'C:\Program Files\Java\jdk17'
+  # Some older JDK builds fail the TLS 1.3 handshake with Maven Central.
+  JAVA_TOOL_OPTIONS: -Djdk.tls.client.protocols=TLSv1.2
   matrix:
   - pg: 9.6.11-1
     PlatformToolset: v120
@@ -43,6 +46,7 @@ branches:
     - /^REL.*/
 
 install:
+- '"%JAVA_HOME%\bin\java" -version'
 - for /f "tokens=1 delims=-" %%A in ("%pg%") do set pgversion=%%~nA
 - echo pgversion=%pgversion%
 - echo pf=%pf%
@@ -75,7 +79,7 @@ build_script:
 test_script:
   - echo redirect escape ^> foo.bar
   - echo privilegedPassword=Password12!>c:\projects\pgjdbc\build.local.properties
-  - gradlew test
+  - gradlew test -PjdkTestVersion=8 "-Porg.gradle.java.installations.paths=C:\Program Files\Java\jdk1.8.0"
 
 cache:
   - C:\Users\appveyor\.m2

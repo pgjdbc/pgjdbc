@@ -9,6 +9,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import org.postgresql.Driver;
@@ -173,6 +174,46 @@ public class PGPropertyTest {
     dataSource.setAutosave(AutoSave.CONSERVATIVE);
     dataSource.setURL("jdbc:postgresql://localhost:5432/postgres");
     assertSame(dataSource.getAutosave(),AutoSave.CONSERVATIVE);
+  }
+
+  @Test
+  public void testServerNameCannotAddUrlProperties() {
+    final PGSimpleDataSource dataSource = new PGSimpleDataSource();
+    dataSource.setSslMode("verify-full");
+    dataSource.setServerNames(
+        new String[]{"host:5432/?sslfactory=org.postgresql.ssl.NonValidatingFactory&x="});
+    assertThrows(IllegalArgumentException.class, dataSource::getUrl);
+    dataSource.setServerNames(new String[]{"host?sslmode=disable"});
+    assertThrows(IllegalArgumentException.class, dataSource::getUrl);
+    dataSource.setServerNames(new String[]{"[::1]", "localhost"});
+    dataSource.setPortNumbers(new int[]{5432, 5433});
+    assertTrue(dataSource.getUrl(),
+        dataSource.getUrl().startsWith("jdbc:postgresql://[::1]:5432,localhost:5433/"));
+  }
+
+  @Test
+  public void testSecondUrlOverwritesFirstUrl() throws Exception {
+    PGSimpleDataSource dataSource = new PGSimpleDataSource();
+    dataSource.setURL("jdbc:postgresql://dev/db?sslmode=disable");
+    dataSource.setURL("jdbc:postgresql://prod/db?sslmode=verify-full");
+    assertEquals("prod", dataSource.getServerNames()[0]);
+    assertEquals("verify-full", dataSource.getSslMode());
+  }
+
+  @Test
+  public void testUrlOverwritesSetter() throws Exception {
+    PGSimpleDataSource dataSource = new PGSimpleDataSource();
+    dataSource.setSslMode("disable");
+    dataSource.setURL("jdbc:postgresql://prod/db?sslmode=verify-full");
+    assertEquals("verify-full", dataSource.getSslMode());
+  }
+
+  @Test
+  public void testUrlDoesNotStoreDefaults() throws Exception {
+    PGSimpleDataSource dataSource = new PGSimpleDataSource();
+    dataSource.setURL("jdbc:postgresql://prod/db");
+    dataSource.setURL("jdbc:postgresql://prod/db?gssEncMode=require");
+    assertEquals("require", dataSource.getGssEncMode());
   }
 
   /**

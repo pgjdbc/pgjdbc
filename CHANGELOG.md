@@ -5,6 +5,16 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 ### Security
+* fix: CVE-2026-134841 The parser could read quoted text as SQL in JDBC escapes, dollar quotes and E'' strings.
+* fix: CVE-2026-134842 Simple query mode could quote parameters for the wrong `standard_conforming_strings` value. Values with a backslash or a yen sign are now sent as E''.
+* fix: CVE-2026-134843 The connection is now closed when an unchecked exception interrupts a request.
+* fix: CVE-2026-134844 Catalog queries could run operators and functions of other roles. Unqualified type names now resolve as the server does.
+* fix: CVE-2026-134845 TLS was not enforced for some `ssl` values, for a `service` in the Properties and after a second `setUrl()`. An `ssl` value other than true, false or empty is now refused.
+* fix: CVE-2026-134846 GSS encryption accepted replayed packets and could stop encrypting.
+* fix: CVE-2026-134847 A BigDecimal outside the binary numeric range was stored as a different number.
+* fix: CVE-2026-134848 A NUL character in a connection property could add startup parameters.
+* fix: GHSA-fxh3-3646-629r A DataSource server name could add URL properties. A server name with a `/` or `?` is now refused.
+* fix: GHSA-8f43-r57c-hghq The XMLReader of the default XML factory could load external DTDs with some SAX drivers.
 * fix: Limit SCRAM PBKDF2 iterations accepted from the server.
   pgjdbc was vulnerable to a client-side denial of service in SCRAM-SHA-256 authentication, where a malicious or compromised PostgreSQL server could specify an extremely large PBKDF2 iteration count that the driver would process before authentication completed. The driver now rejects SCRAM iteration counts above `scramMaxIterations`, which defaults to 100000.
 

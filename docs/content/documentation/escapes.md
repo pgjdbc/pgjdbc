@@ -70,7 +70,7 @@ functions and escaped values. The appendix C of the JDBC specification describes
 
 Some functions in the following tables are translated but reported as not supported because they are duplicating or changing
 their order of the arguments. While this is harmless for literal values or columns, it will cause problems when using prepared
-statements. For example " `{fn right(?,?)}` " will be translated to " `substring(? from (length(?)+1-?))` ". As you can
+statements. For example " `{fn right(?,?)}` " will be translated to " `substring(? from (length(?)+1-(?)))` ". As you can
 see the translated SQL requires more parameters than before the translation but the driver will not automatically handle this.
 
 ##### Table 8.1. Supported escaped numeric functions
@@ -119,7 +119,7 @@ see the translated SQL requires more parameters than before the translation but 
 |ltrim(arg1)| yes                   |trim(leading from arg1)||
 |repeat(arg1, arg2)| yes                   |repeat(arg1, arg2)||
 |replace(arg1, arg2, arg3)| yes                   |replace(arg1, arg2, arg3)|Only reported as supported by 7.3 and above servers.|
-|right(arg1, arg2)| no                    |substring(arg1 from (length(arg1)+1-arg2))|Not supported since arg2 is duplicated.|
+|right(arg1, arg2)| no                    |substring(arg1 from (length(arg1)+1-(arg2)))|Not supported since arg2 is duplicated.|
 |rtrim(arg1)| yes                   |trim(trailing from arg1)||
 |space(arg1)| yes                   |repeat(' ', arg1)||
 |substring(arg1, arg2)| yes                   |substr(arg1, arg2)||
@@ -148,7 +148,7 @@ see the translated SQL requires more parameters than before the translation but 
 |week(arg1)|yes| extract(week from arg1)                                            ||
 |year(arg1)|yes| extract(year from arg1)                                            ||
 |timestampadd(argIntervalType, argCount, argTimeStamp)|yes| ((interval according to argIntervalType and argCount)+argTimeStamp)| an argIntervalType value of SQL_TSI_FRAC_SECOND is not implemented since backend does not support it |
-|timestampdiff(argIntervalType, argTimeStamp1, argTimeStamp2)|not| extract((interval according to argIntervalType) from argTimeStamp2-argTimeStamp1 ) | only an argIntervalType value of SQL_TSI_FRAC_SECOND, SQL_TSI_FRAC_MINUTE, SQL_TSI_FRAC_HOUR or SQL_TSI_FRAC_DAY is supported |
+|timestampdiff(argIntervalType, argTimeStamp1, argTimeStamp2)|not| extract((interval according to argIntervalType) from (argTimeStamp2)-(argTimeStamp1) ) | only an argIntervalType value of SQL_TSI_FRAC_SECOND, SQL_TSI_FRAC_MINUTE, SQL_TSI_FRAC_HOUR or SQL_TSI_FRAC_DAY is supported |
 
 ##### Table 8.4. Supported escaped misc functions
 
