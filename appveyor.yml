@@ -44,6 +44,7 @@ branches:
     - /^REL.*/
 
 install:
+- '"%JAVA_HOME%\bin\java" -version'
 - for /f "tokens=1 delims=-" %%A in ("%pg%") do set pgversion=%%~nA
 - echo pgversion=%pgversion%
 - echo pf=%pf%
