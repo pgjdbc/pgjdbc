@@ -326,6 +326,9 @@ public class PreparedStatementTest extends BaseTest4 {
 
   @Test
   public void testSingleQuotes() throws SQLException {
+    // PostgreSQL 19 refuses standard_conforming_strings = off.
+    Assume.assumeFalse(TestUtil.haveMinimumServerVersion(con, 190000));
+
     String[] testStrings = new String[]{
       "bare ? question mark",
       "quoted \\' single quote",
