@@ -95,11 +95,11 @@ Connection conn = DriverManager.getConnection(url);
   
 * **ssl** = boolean
 
-	Connect using SSL. The server must have been compiled with SSL support.
-	This property does not need a value associated with it. The mere presence
-	of it specifies a SSL connection. However, for compatibility with future
-	versions, the value "true" is preferred. For more information see [Chapter
-	4, *Using SSL*](ssl.html).
+	Connect using SSL, the same as `sslmode=verify-full`, which checks the
+	server certificate and host name. The value can be `true` or empty, as in
+	`?ssl`, and `false` is the same as not setting the property. Any other
+	value is refused. This property is ignored when `sslmode` is set. For more
+	information see [Chapter 4, *Using SSL*](ssl.html).
 
     Setting up the certificates and keys for ssl connection can be tricky see [The test documentation](https://github.com/pgjdbc/pgjdbc/blob/master/certdir/README.md) for detailed examples.
  

@@ -94,6 +94,7 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
       SslMode sslMode, GSSEncMode gssEncMode)
       throws SQLException, IOException {
     int connectTimeout = PGProperty.CONNECT_TIMEOUT.getInt(info) * 1000;
+    List<String[]> paramList = getParametersForStartup(user, database, info);
 
     PGStream newStream = new PGStream(socketFactory, hostSpec, connectTimeout);
 
@@ -154,7 +155,6 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
       newStream.setNetworkTimeout(socketTimeout * 1000);
     }
 
-    List<String[]> paramList = getParametersForStartup(user, database, info);
     sendStartupPacket(newStream, paramList);
 
     // Do authentication (until AuthenticationOk).
@@ -331,7 +331,8 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
         PSQLState.CONNECTION_UNABLE_TO_CONNECT);
   }
 
-  private List<String[]> getParametersForStartup(String user, String database, Properties info) {
+  private List<String[]> getParametersForStartup(String user, String database, Properties info)
+      throws PSQLException {
     List<String[]> paramList = new ArrayList<String[]>();
     paramList.add(new String[]{"user", user});
     paramList.add(new String[]{"database", database});
@@ -368,6 +369,15 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
       paramList.add(new String[]{"options", options});
     }
 
+    // A NUL would end the value early and turn the rest into further parameters. The server
+    // keeps the last assignment of a name, so an injected one overrides what came before.
+    for (String[] param : paramList) {
+      if (param[0].indexOf(0) >= 0 || param[1].indexOf(0) >= 0) {
+        throw new PSQLException(
+            GT.tr("The startup parameter {0} must not contain a NUL character.", param[0]),
+            PSQLState.INVALID_PARAMETER_VALUE);
+      }
+    }
     return paramList;
   }
 
