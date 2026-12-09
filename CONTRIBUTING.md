@@ -241,14 +241,16 @@ Prerequisites:
 2. Build, sign, and upload the artifacts to the Central Portal:
 
         ./gradlew :postgresql:publishAllPublicationsToCentralPortal \
+          :postgresql-jre7:publishAllPublicationsToCentralPortal \
           -Prc=1 -PuseGpgCmd=true -Psigning.gnupg.keyName=<your-key-id>
 
    `-Prc=1` selects the release (non-snapshot) version and turns on signing. The upload is
-   `USER_MANAGED`, so nothing reaches Maven Central until you publish it in the next step.
+   `USER_MANAGED`, so nothing reaches Maven Central until you publish them in the next step.
+   The `.jre7` version is a second deployment. `postgresql-jre6` is no longer published.
 
-3. Open the deployment at <https://central.sonatype.com/publishing>,
+3. Open the deployments at <https://central.sonatype.com/publishing>,
    [smoke-test the staged artifacts](https://central.sonatype.org/publish/publish-portal-api/),
-   then publish it. If something is wrong, drop it, fix it and repeat.
+   then publish them. If something is wrong, drop them, fix it and repeat.
 
 4. Tag the release and push the tag to the pgjdbc repository:
 

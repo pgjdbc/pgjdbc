@@ -17,12 +17,29 @@ plugins {
     id("com.github.vlsi.gradle-extensions")
     id("com.github.johnrengelman.shadow")
     id("biz.aQute.bnd.builder") apply false
+    id("com.gradleup.nmcp")
 }
 
 buildscript {
     repositories {
         // E.g. for biz.aQute.bnd.builder which is not published to Gradle Plugin Portal
         mavenCentral()
+    }
+}
+
+nmcp {
+    publishAllPublications {
+        username.set(
+            providers.gradleProperty("ghNexusUsername")
+                .orElse(providers.environmentVariable("CENTRAL_PORTAL_USERNAME"))
+        )
+        password.set(
+            providers.gradleProperty("ghNexusPassword")
+                .orElse(providers.environmentVariable("CENTRAL_PORTAL_PASSWORD"))
+        )
+        publicationType.set(
+            providers.gradleProperty("centralPortalPublishingType").orElse("USER_MANAGED")
+        )
     }
 }
 
