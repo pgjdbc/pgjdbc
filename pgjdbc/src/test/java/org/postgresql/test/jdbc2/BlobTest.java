@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import org.postgresql.PGConnection;
 import org.postgresql.core.ServerVersion;
 import org.postgresql.fastpath.Fastpath;
+import org.postgresql.jdbc.AutoSave;
 import org.postgresql.largeobject.BlobOutputStream;
 import org.postgresql.largeobject.LargeObject;
 import org.postgresql.largeobject.LargeObjectManager;
@@ -204,6 +205,8 @@ class BlobTest {
   @SuppressWarnings("deprecation")
   void retriesLargeObjectWriteAfterAFailedSeekBeyondTwoGiB() throws Exception {
     PGConnection pg = con.unwrap(PGConnection.class);
+    // Keep the transaction failed until the explicit rollback below.
+    pg.setAutosave(AutoSave.NEVER);
     long oid = pg.getLargeObjectAPI().createLO();
     try (CancelledWrite blob = new CancelledWrite(pg.getFastpathAPI(), oid);
          Statement stmt = con.createStatement()) {
