@@ -234,6 +234,19 @@ Prerequisites:
 - ensure that the RPM packaging CI isn't failing at
   [copr web page](https://copr.fedorainfracloud.org/coprs/g/pgjdbc/pgjdbc-travis/builds/)
 
+### Release workflow
+
+Run the `Release` workflow on `release/42.2.x` from the Actions tab. It releases the version in
+`gradle.properties`: it uploads `postgresql` `<version>` and `<version>.jre7` to the Central
+Portal for automatic publishing, waits until both are on Maven Central, tags `REL<version>`,
+and creates the GitHub release with both jars and their signatures, downloaded from Maven
+Central. It does not bump the version afterwards. It needs the `NEXUS_USERNAME`,
+`NEXUS_PASSWORD`, `RELEASE_PGP_PRIVATE_KEY` and `RELEASE_PGP_PASSPHRASE` secrets.
+
+If a run fails, re-run it. A re-run skips each upload that already reached Maven Central, while
+a new run stops if either version is already there. If the wait times out, check the
+deployments at <https://central.sonatype.com/publishing>.
+
 ### Manual release procedure
 
 1. Set `pgjdbc.version` in `gradle.properties` to the release version and commit.
