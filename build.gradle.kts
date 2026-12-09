@@ -263,6 +263,11 @@ allprojects {
                 isRequired = release
                 if (useGpgCmd) {
                     useGpgCmd()
+                } else {
+                    val pgpPrivateKey = System.getenv("SIGNING_PGP_PRIVATE_KEY")
+                    if (!pgpPrivateKey.isNullOrBlank()) {
+                        useInMemoryPgpKeys(pgpPrivateKey, System.getenv("SIGNING_PGP_PASSPHRASE"))
+                    }
                 }
             }
         }
