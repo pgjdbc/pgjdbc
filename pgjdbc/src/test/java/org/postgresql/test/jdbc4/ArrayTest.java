@@ -11,12 +11,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import org.postgresql.core.ServerVersion;
 import org.postgresql.geometric.PGbox;
+import org.postgresql.geometric.PGpoint;
 import org.postgresql.jdbc.PgConnection;
 import org.postgresql.jdbc.PreferQueryMode;
 import org.postgresql.test.TestUtil;
@@ -24,6 +26,7 @@ import org.postgresql.test.jdbc2.BaseTest4;
 import org.postgresql.test.util.RegexMatcher;
 import org.postgresql.util.PGobject;
 import org.postgresql.util.PGtokenizer;
+import org.postgresql.util.PSQLState;
 
 import org.hamcrest.MatcherAssert;
 import org.junit.jupiter.api.AfterAll;
@@ -711,6 +714,76 @@ public class ArrayTest extends BaseTest4 {
         Array jsonArray = rs.getArray(1);
         assertNotNull(jsonArray);
         assertEquals("jsonb", jsonArray.getBaseTypeName());
+      }
+    }
+  }
+
+  private static final String NESTED_SQL_ARRAY_MESSAGE = "Cannot use java.sql.Array elements%s as an"
+      + " element of a %s array: PostgreSQL has no array-of-array type. Pass its elements instead,"
+      + " for example (Object[]) array.getArray()";
+
+  private Array pointArray(int first, int second) throws SQLException {
+    return conn.createArrayOf("point", new Object[]{new PGpoint(first, first), new PGpoint(second, second)});
+  }
+
+  private void assertNestedSqlArrayRefused(String typeName, Object[] elements, String path) {
+    SQLException e = assertThrows(SQLException.class, () -> conn.createArrayOf(typeName, elements),
+        () -> "createArrayOf(\"" + typeName + "\", " + Arrays.deepToString(elements) + ")");
+    assertEquals(PSQLState.INVALID_PARAMETER_TYPE.getState(), e.getSQLState(),
+        () -> "SQLState of " + e);
+    assertEquals(String.format(NESTED_SQL_ARRAY_MESSAGE, path, typeName), e.getMessage(),
+        "message");
+  }
+
+  @Test
+  public void sqlArrayAsArrayElementIsRefused() throws SQLException {
+    assertNestedSqlArrayRefused("point", new Object[]{pointArray(1, 2), pointArray(3, 4)}, "[0]");
+  }
+
+  @Test
+  public void sqlArrayAfterNullAndScalarElementsIsRefusedWithItsIndex() throws SQLException {
+    assertNestedSqlArrayRefused("point", new Object[]{null, new PGpoint(1, 1), pointArray(2, 3)},
+        "[2]");
+  }
+
+  @Test
+  public void sqlArrayInsideNestedJavaArrayIsRefusedWithItsIndexPath() throws SQLException {
+    Object[][] elements = {
+        {new PGpoint(1, 1), new PGpoint(2, 2)},
+        {new PGpoint(3, 3), pointArray(4, 5)},
+    };
+    assertNestedSqlArrayRefused("point", elements, "[1][1]");
+  }
+
+  @Test
+  public void typedSqlArrayOfSqlArraysIsRefused() throws SQLException {
+    assertNestedSqlArrayRefused("point", new Array[]{pointArray(1, 2)}, "[0]");
+  }
+
+  @Test
+  public void sqlArrayAsTextArrayElementIsRefused() throws SQLException {
+    // Before this was refused, text[] accepted the nested array's literal as a single text value
+    Array inner = conn.createArrayOf("text", new String[]{"a", "b"});
+    assertNestedSqlArrayRefused("text", new Object[]{inner}, "[0]");
+  }
+
+  @Test
+  public void elementsOfSqlArraysNestAsJavaArrays() throws SQLException {
+    // The replacement the refusal message suggests
+    Array a1 = pointArray(1, 2);
+    Array a2 = pointArray(3, 4);
+    Array nested = conn.createArrayOf("point",
+        new Object[]{(Object[]) a1.getArray(), (Object[]) a2.getArray()});
+
+    assertEquals("{{\"(1.0,1.0)\",\"(2.0,2.0)\"},{\"(3.0,3.0)\",\"(4.0,4.0)\"}}",
+        nested.toString(), "literal createArrayOf produced");
+
+    try (PreparedStatement ps = conn.prepareStatement("SELECT ?::point[]::text")) {
+      ps.setArray(1, nested);
+      try (ResultSet rs = ps.executeQuery()) {
+        assertTrue(rs.next(), "SELECT returns a row");
+        assertEquals("{{\"(1,1)\",\"(2,2)\"},{\"(3,3)\",\"(4,4)\"}}", rs.getString(1),
+            "server rendering of the bound array");
       }
     }
   }
