@@ -234,6 +234,19 @@ Prerequisites:
 - ensure that the RPM packaging CI isn't failing at
   [copr web page](https://copr.fedorainfracloud.org/coprs/g/pgjdbc/pgjdbc-travis/builds/)
 
+### Release workflow
+
+Run the `Release` workflow on `release/42.2.x` from the Actions tab. It releases the version in
+`gradle.properties`: it uploads `postgresql` `<version>` and `<version>.jre7` to the Central
+Portal for automatic publishing, waits until both are on Maven Central, tags `REL<version>`,
+and creates the GitHub release with both jars and their signatures, downloaded from Maven
+Central. It does not bump the version afterwards. It needs the `NEXUS_USERNAME`,
+`NEXUS_PASSWORD`, `RELEASE_PGP_PRIVATE_KEY` and `RELEASE_PGP_PASSPHRASE` secrets.
+
+If a run fails, re-run it instead of starting a new one, which would tag a newer commit. A
+re-run skips each upload that already reached Maven Central. If the wait times out, check the
+deployments at <https://central.sonatype.com/publishing>.
+
 ### Manual release procedure
 
 1. Set `pgjdbc.version` in `gradle.properties` to the release version and commit.
@@ -241,14 +254,16 @@ Prerequisites:
 2. Build, sign, and upload the artifacts to the Central Portal:
 
         ./gradlew :postgresql:publishAllPublicationsToCentralPortal \
+          :postgresql-jre7:publishAllPublicationsToCentralPortal \
           -Prc=1 -PuseGpgCmd=true -Psigning.gnupg.keyName=<your-key-id>
 
    `-Prc=1` selects the release (non-snapshot) version and turns on signing. The upload is
-   `USER_MANAGED`, so nothing reaches Maven Central until you publish it in the next step.
+   `USER_MANAGED`, so nothing reaches Maven Central until you publish them in the next step.
+   The `.jre7` version is a second deployment. `postgresql-jre6` is no longer published.
 
-3. Open the deployment at <https://central.sonatype.com/publishing>,
+3. Open the deployments at <https://central.sonatype.com/publishing>,
    [smoke-test the staged artifacts](https://central.sonatype.org/publish/publish-portal-api/),
-   then publish it. If something is wrong, drop it, fix it and repeat.
+   then publish them. If something is wrong, drop them, fix it and repeat.
 
 4. Tag the release and push the tag to the pgjdbc repository:
 

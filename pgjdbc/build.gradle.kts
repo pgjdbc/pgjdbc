@@ -35,10 +35,18 @@ buildscript {
 nmcp {
     publishAllPublications {
         // Central Portal user token, reusing the credentials of the legacy release flow
-        username.set(providers.gradleProperty("ghNexusUsername"))
-        password.set(providers.gradleProperty("ghNexusPassword"))
-        // Upload and validate only; publish or drop the deployment from the Portal UI
-        publicationType.set("USER_MANAGED")
+        username.set(
+            providers.gradleProperty("ghNexusUsername")
+                .orElse(providers.environmentVariable("CENTRAL_PORTAL_USERNAME"))
+        )
+        password.set(
+            providers.gradleProperty("ghNexusPassword")
+                .orElse(providers.environmentVariable("CENTRAL_PORTAL_PASSWORD"))
+        )
+        // Upload and validate only by default; publish or drop the deployment from the Portal UI
+        publicationType.set(
+            providers.gradleProperty("centralPortalPublishingType").orElse("USER_MANAGED")
+        )
     }
 }
 
