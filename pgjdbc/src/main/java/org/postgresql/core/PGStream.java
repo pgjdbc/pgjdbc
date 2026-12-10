@@ -926,7 +926,11 @@ public class PGStream implements Closeable, Flushable {
       pgOutput.close();
     }
     pgInput.close();
-    connection.close();
+    if (broken) {
+      closeImmediately(connection);
+    } else {
+      connection.close();
+    }
   }
 
   public void setNetworkTimeout(int milliseconds) throws IOException {
@@ -1055,10 +1059,28 @@ public class PGStream implements Closeable, Flushable {
       // Without it the close is graceful rather than a reset, which is fine.
     }
     try {
-      connection.close();
+      closeImmediately(connection);
     } catch (IOException e) {
       // QueryExecutorCloseAction closes the socket again on the regular close path.
     }
+  }
+
+  /**
+   * Drops {@code SO_TIMEOUT} to 1 ms and closes {@code socket}, ignoring any error from
+   * {@link Socket#setSoTimeout(int)}.
+   *
+   * <p>On TLS 1.3, {@link javax.net.ssl.SSLSocket#close()} sends {@code close_notify} and reads for
+   * the peer's reply for up to {@code soTimeout} (or indefinitely when {@code soTimeout == 0}).
+   * Lowering the timeout beforehand prevents abort or broken-stream cleanup from stalling on an
+   * unresponsive peer.</p>
+   */
+  static void closeImmediately(Socket socket) throws IOException {
+    try {
+      socket.setSoTimeout(1);
+    } catch (Exception e) {
+      // Ignore; close() below still attempts to release the descriptor.
+    }
+    socket.close();
   }
 
   /**
