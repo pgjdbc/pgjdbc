@@ -15,6 +15,7 @@ import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
 import org.postgresql.util.internal.PgBufferedOutputStream;
 import org.postgresql.util.internal.SourceStreamIOException;
+import org.postgresql.util.internal.Throwables;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.ietf.jgss.GSSContext;
@@ -198,8 +199,13 @@ public class PGStream implements Closeable, Flushable {
     this.maxSendBufferSize = maxSendBufferSize;
 
     Socket socket = createSocket(timeout);
-    changeSocket(socket);
-    setEncoding(Encoding.getJVMEncoding("UTF-8"));
+    try {
+      changeSocket(socket);
+      setEncoding(Encoding.getJVMEncoding("UTF-8"));
+    } catch (Throwable t) {
+      Throwables.closeAfterFailure(socket, t);
+      throw t;
+    }
   }
 
   @SuppressWarnings({"method.invocation", "initialization.fields.uninitialized"})
@@ -235,14 +241,19 @@ public class PGStream implements Closeable, Flushable {
     this.maxSendBufferSize = pgStream.maxSendBufferSize;
 
     Socket socket = createSocket(timeout);
-    changeSocket(socket);
-    setEncoding(Encoding.getJVMEncoding("UTF-8"));
-    // set the buffer sizes and timeout
-    socket.setReceiveBufferSize(receiveBufferSize);
-    socket.setSendBufferSize(sendBufferSize);
-    setNetworkTimeout(soTimeout);
-    socket.setKeepAlive(keepAlive);
-    socket.setTcpNoDelay(tcpNoDelay);
+    try {
+      changeSocket(socket);
+      setEncoding(Encoding.getJVMEncoding("UTF-8"));
+      // set the buffer sizes and timeout
+      socket.setReceiveBufferSize(receiveBufferSize);
+      socket.setSendBufferSize(sendBufferSize);
+      setNetworkTimeout(soTimeout);
+      socket.setKeepAlive(keepAlive);
+      socket.setTcpNoDelay(tcpNoDelay);
+    } catch (Throwable t) {
+      Throwables.closeAfterFailure(socket, t);
+      throw t;
+    }
   }
 
   /**
@@ -339,14 +350,8 @@ public class PGStream implements Closeable, Flushable {
         socket.connect(address, timeout);
       }
       return socket;
-    } catch ( Exception ex ) {
-      if (socket != null) {
-        try {
-          socket.close();
-        } catch ( Exception ex1 ) {
-          ex.addSuppressed(ex1);
-        }
-      }
+    } catch (Throwable ex) {
+      Throwables.closeAfterFailure(socket, ex);
       throw ex;
     }
   }

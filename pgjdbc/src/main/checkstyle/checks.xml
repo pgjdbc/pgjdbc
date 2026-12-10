@@ -215,6 +215,13 @@
       <property name="format" value="(?i)\b(occur[^rs\s\W]|ocur[rs]|unkwon|didnt|doesnt|identifer|guarentee|seperated|wether|useage|gven|identifer|functin|tranlate|desribe)"/>
       <property name="illegalPattern" value="true"/>
     </module>
+    <module name="RegexpSinglelineJava">
+      <property name="id" value="directAddSuppressed"/>
+      <property name="format" value="(?&lt;!Throwables)(\.|::)\s*addSuppressed\b"/>
+      <property name="ignoreComments" value="true"/>
+      <property name="message"
+                value="Use Throwables.addSuppressed or Throwables.closeAfterFailure from org.postgresql.util.internal: Throwable.addSuppressed throws IllegalArgumentException when given the exception itself"/>
+    </module>
   </module>
 
   <!-- Enforce License Header -->
