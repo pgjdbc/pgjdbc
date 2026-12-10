@@ -44,6 +44,11 @@ public class BlobOutputStream extends OutputStream {
    */
   private int bufferPosition;
 
+  // The descriptor starts at zero. Re-read its offset if another operation moved it.
+  private long writePosition;
+  private long lastPositionChangeCount;
+  private boolean writeMayHaveMovedPosition;
+
   /**
    * Create an OutputStream to a large object.
    *
@@ -88,6 +93,26 @@ public class BlobOutputStream extends OutputStream {
     return newBuffer;
   }
 
+  private void prepareWrite(LargeObject lo) throws SQLException {
+    if (writeMayHaveMovedPosition) {
+      // A failed lowrite can advance the descriptor even if a savepoint rollback undoes its data.
+      if (lo.supports64BitOffsets()) {
+        lo.seek64(writePosition, LargeObject.SEEK_SET);
+      } else {
+        lo.seek((int) writePosition, LargeObject.SEEK_SET);
+      }
+    } else if (lastPositionChangeCount != lo.getPositionChangeCount()) {
+      writePosition = lo.supports64BitOffsets() ? lo.tell64() : lo.tell();
+    }
+    writeMayHaveMovedPosition = true;
+  }
+
+  private void finishWrite(LargeObject lo, int length) {
+    writePosition += length;
+    lastPositionChangeCount = lo.getPositionChangeCount();
+    writeMayHaveMovedPosition = false;
+  }
+
   @Override
   public void write(int b) throws IOException {
     long loId = 0;
@@ -96,7 +121,9 @@ public class BlobOutputStream extends OutputStream {
       loId = lo.getLongOID();
       byte[] buf = growBuffer(16);
       if (bufferPosition >= buf.length) {
+        prepareWrite(lo);
         lo.write(buf);
+        finishWrite(lo, bufferPosition);
         bufferPosition = 0;
       }
       buf[bufferPosition++] = (byte) b;
@@ -155,6 +182,7 @@ public class BlobOutputStream extends OutputStream {
         // The resulting data won't fit into the buffer, so we flush the data to the database
         int writeFromBuffer = Math.min(bufferPosition, totalData - tailLength);
         int writeFromB = Math.max(0, totalData - writeFromBuffer - tailLength);
+        prepareWrite(lo);
         if (buf == null || bufferPosition <= 0) {
           // The buffer is empty, so we can write the data directly
           lo.write(b, off, writeFromB);
@@ -177,6 +205,7 @@ public class BlobOutputStream extends OutputStream {
             bufferPosition -= writeFromBuffer;
           }
         }
+        finishWrite(lo, writeFromBuffer + writeFromB);
         len -= writeFromB;
         off += writeFromB;
       }
@@ -209,7 +238,9 @@ public class BlobOutputStream extends OutputStream {
       loId = lo.getLongOID();
       byte[] buf = this.buf;
       if (buf != null && bufferPosition > 0) {
+        prepareWrite(lo);
         lo.write(buf, 0, bufferPosition);
+        finishWrite(lo, bufferPosition);
       }
       bufferPosition = 0;
     } catch (SQLException e) {
