@@ -7,6 +7,7 @@ package org.postgresql.test.jdbc2;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -98,6 +99,27 @@ class BlobTest {
       } finally {
         TestUtil.dropTable(con, "testblob");
       }
+    }
+  }
+
+  @Test
+  void largeObjectCloseReportsFlushAndDescriptorCloseFailures() throws Exception {
+    LargeObjectManager manager = con.unwrap(PGConnection.class).getLargeObjectAPI();
+    try (LargeObject object = manager.open(manager.createLO(), LargeObjectManager.WRITE);
+         Statement statement = con.createStatement()) {
+      object.getOutputStream().write(1);
+      assertThrows(SQLException.class, () -> statement.execute("SELECT 1 / 0"));
+      SQLException error = assertThrows(SQLException.class, object::close);
+      assertEquals(PSQLState.DATA_ERROR.getState(), error.getSQLState());
+      IOException flushFailure = assertInstanceOf(IOException.class, error.getCause());
+      SQLException writeFailure = assertInstanceOf(SQLException.class, flushFailure.getCause());
+      assertEquals(PSQLState.IN_FAILED_SQL_TRANSACTION.getState(), writeFailure.getSQLState());
+      Throwable[] suppressed = error.getSuppressed();
+      assertEquals(1, suppressed.length);
+      assertEquals(PSQLState.IN_FAILED_SQL_TRANSACTION.getState(),
+          assertInstanceOf(SQLException.class, suppressed[0]).getSQLState());
+    } finally {
+      con.rollback();
     }
   }
 

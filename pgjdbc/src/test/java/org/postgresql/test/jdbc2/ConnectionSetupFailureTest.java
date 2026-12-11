@@ -5,6 +5,7 @@
 
 package org.postgresql.test.jdbc2;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -32,6 +33,32 @@ import javax.net.SocketFactory;
  * closed by the constructor's cleanup path rather than leaked.
  */
 class ConnectionSetupFailureTest {
+  public static class FailingCloseSocketFactory extends RecordingSocketFactory {
+    private static final AssertionError CLOSE_FAILURE = new AssertionError("socket close failed");
+
+    @Override
+    public Socket createSocket() {
+      return new Socket() {
+        @Override
+        public synchronized void close() throws IOException {
+          super.close();
+          throw CLOSE_FAILURE;
+        }
+      };
+    }
+  }
+
+  @Test
+  void setupFailureKeepsErrorFromClosingTheSocket() {
+    Properties props = new Properties();
+    PGProperty.SOCKET_FACTORY.set(props, FailingCloseSocketFactory.class.getName());
+    PGProperty.SSL_MODE.set(props, "disable");
+    PGProperty.STRING_TYPE.set(props, "this-is-not-a-valid-stringtype");
+
+    SQLException error = assertThrows(SQLException.class, () -> TestUtil.openDB(props));
+    assertTrue(error.getMessage().contains("stringtype"));
+    assertArrayEquals(new Throwable[]{FailingCloseSocketFactory.CLOSE_FAILURE}, error.getSuppressed());
+  }
 
   /**
    * A {@link SocketFactory} that records every socket it hands out, so the test can assert the
