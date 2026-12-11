@@ -44,7 +44,13 @@ public abstract class ConnectionFactory {
       Properties info) throws SQLException {
     String protoName = PGProperty.PROTOCOL_VERSION.getOrDefault(info);
 
-    if (protoName != null && !protoName.isEmpty()
+    if ("".equals(protoName)) {
+      throw new PSQLException(
+          GT.tr("The protocolVersion connection property must not be empty."),
+          PSQLState.CONNECTION_UNABLE_TO_CONNECT);
+    }
+
+    if (protoName != null
         && (protoName.equalsIgnoreCase("3")
           || protoName.equalsIgnoreCase("3.0")
           || protoName.equalsIgnoreCase("3.2"))) {
