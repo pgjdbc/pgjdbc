@@ -5,12 +5,15 @@
 
 package org.postgresql.test.jdbc2;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.postgresql.PGProperty;
 import org.postgresql.test.TestUtil;
+import org.postgresql.util.PSQLState;
 
 import org.junit.jupiter.api.Test;
 
@@ -32,6 +35,46 @@ import javax.net.SocketFactory;
  * closed by the constructor's cleanup path rather than leaked.
  */
 class ConnectionSetupFailureTest {
+  public static class FailingCloseSocketFactory extends RecordingSocketFactory {
+    @Override
+    public Socket createSocket() {
+      return record(new FailingCloseSocket());
+    }
+  }
+
+  private static class InjectedCloseError extends Error {
+    private static final long serialVersionUID = 1L;
+  }
+
+  private static class FailingCloseSocket extends Socket {
+    private final Error closeFailure = new InjectedCloseError();
+
+    @Override
+    public synchronized void close() throws IOException {
+      boolean wasClosed = isClosed();
+      super.close();
+      if (!wasClosed) {
+        throw closeFailure;
+      }
+    }
+  }
+
+  @Test
+  void setupFailureKeepsErrorFromClosingTheSocket() {
+    RecordingSocketFactory.reset();
+    Properties props = new Properties();
+    PGProperty.SOCKET_FACTORY.set(props, FailingCloseSocketFactory.class.getName());
+    // Keep one socket in play by disabling SSL negotiation.
+    PGProperty.SSL_MODE.set(props, "disable");
+    PGProperty.STRING_TYPE.set(props, "this-is-not-a-valid-stringtype");
+
+    SQLException error = assertThrows(SQLException.class, () -> TestUtil.openDB(props));
+    assertEquals(PSQLState.INVALID_PARAMETER_VALUE.getState(), error.getSQLState());
+    assertEquals(1, RecordingSocketFactory.SOCKETS.size());
+    FailingCloseSocket socket = (FailingCloseSocket) RecordingSocketFactory.SOCKETS.get(0);
+    assertTrue(socket.isClosed());
+    assertArrayEquals(new Throwable[]{socket.closeFailure}, error.getSuppressed());
+  }
 
   /**
    * A {@link SocketFactory} that records every socket it hands out, so the test can assert the
@@ -46,7 +89,7 @@ class ConnectionSetupFailureTest {
       SOCKETS.clear();
     }
 
-    private static Socket record(Socket socket) {
+    static Socket record(Socket socket) {
       SOCKETS.add(socket);
       return socket;
     }

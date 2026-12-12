@@ -7,6 +7,7 @@ package org.postgresql.test.jdbc4;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.sql.Connection;
@@ -184,6 +186,32 @@ public class BinaryStreamTest extends BaseTest4 {
       assertEquals(PSQLState.INVALID_PARAMETER_VALUE.getState(), e.getSQLState());
     }
     validateContent(data);
+  }
+
+  @Test
+  void reportsAdditionalBindStreamFailureAsSuppressed() throws Exception {
+    Properties props = new Properties();
+    PGProperty.PREFER_QUERY_MODE.set(props, "extended");
+    IOException first = new IOException("first parameter stream failed");
+    IOException second = new IOException("second parameter stream failed");
+    try (Connection conn = TestUtil.openDB(props);
+         PreparedStatement ps = conn.prepareStatement("SELECT ?::bytea, ?::bytea")) {
+      ps.setBinaryStream(1, failingStream(first), 1);
+      ps.setBinaryStream(2, failingStream(second), 1);
+      SQLException error = assertThrows(SQLException.class, ps::execute);
+      assertEquals(PSQLState.INVALID_PARAMETER_VALUE.getState(), error.getSQLState());
+      assertSame(first, error.getCause());
+      assertArrayEquals(new Throwable[]{second}, error.getSuppressed());
+    }
+  }
+
+  private static InputStream failingStream(IOException error) {
+    return new InputStream() {
+      @Override
+      public int read() throws IOException {
+        throw error;
+      }
+    };
   }
 
   @Test
