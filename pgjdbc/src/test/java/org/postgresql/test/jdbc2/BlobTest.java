@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import org.postgresql.PGConnection;
 import org.postgresql.core.ServerVersion;
+import org.postgresql.jdbc.AutoSave;
 import org.postgresql.largeobject.LargeObject;
 import org.postgresql.largeobject.LargeObjectManager;
 import org.postgresql.test.TestUtil;
@@ -104,7 +105,10 @@ class BlobTest {
 
   @Test
   void largeObjectCloseReportsFlushAndDescriptorCloseFailures() throws Exception {
-    LargeObjectManager manager = con.unwrap(PGConnection.class).getLargeObjectAPI();
+    PGConnection pg = con.unwrap(PGConnection.class);
+    // The failed statement must leave the transaction aborted for both close steps to fail.
+    pg.setAutosave(AutoSave.NEVER);
+    LargeObjectManager manager = pg.getLargeObjectAPI();
     try (LargeObject object = manager.open(manager.createLO(), LargeObjectManager.WRITE);
          Statement statement = con.createStatement()) {
       object.getOutputStream().write(1);
