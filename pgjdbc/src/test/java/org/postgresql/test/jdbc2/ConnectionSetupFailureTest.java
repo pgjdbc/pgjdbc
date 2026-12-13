@@ -5,6 +5,7 @@
 
 package org.postgresql.test.jdbc2;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -69,11 +70,15 @@ class ConnectionSetupFailureTest {
     PGProperty.STRING_TYPE.set(props, "this-is-not-a-valid-stringtype");
 
     SQLException error = assertThrows(SQLException.class, () -> TestUtil.openDB(props));
-    assertEquals(PSQLState.INVALID_PARAMETER_VALUE.getState(), error.getSQLState());
-    assertEquals(1, RecordingSocketFactory.SOCKETS.size());
-    FailingCloseSocket socket = (FailingCloseSocket) RecordingSocketFactory.SOCKETS.get(0);
-    assertTrue(socket.isClosed());
-    assertArrayEquals(new Throwable[]{socket.closeFailure}, error.getSuppressed());
+    assertAll(
+        () -> assertEquals(PSQLState.INVALID_PARAMETER_VALUE.getState(), error.getSQLState()),
+        () -> {
+          assertEquals(1, RecordingSocketFactory.SOCKETS.size());
+          FailingCloseSocket socket = (FailingCloseSocket) RecordingSocketFactory.SOCKETS.get(0);
+          assertAll(
+              () -> assertTrue(socket.isClosed()),
+              () -> assertArrayEquals(new Throwable[]{socket.closeFailure}, error.getSuppressed()));
+        });
   }
 
   /**

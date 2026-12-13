@@ -5,6 +5,7 @@
 
 package org.postgresql.test.jdbc4;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -194,14 +195,17 @@ public class BinaryStreamTest extends BaseTest4 {
     PGProperty.PREFER_QUERY_MODE.set(props, "extended");
     IOException first = new IOException("first parameter stream failed");
     IOException second = new IOException("second parameter stream failed");
+    IOException third = new IOException("third parameter stream failed");
     try (Connection conn = TestUtil.openDB(props);
-         PreparedStatement ps = conn.prepareStatement("SELECT ?::bytea, ?::bytea")) {
+         PreparedStatement ps = conn.prepareStatement("SELECT ?::bytea, ?::bytea, ?::bytea")) {
       ps.setBinaryStream(1, failingStream(first), 1);
       ps.setBinaryStream(2, failingStream(second), 1);
+      ps.setBinaryStream(3, failingStream(third), 1);
       SQLException error = assertThrows(SQLException.class, ps::execute);
-      assertEquals(PSQLState.INVALID_PARAMETER_VALUE.getState(), error.getSQLState());
-      assertSame(first, error.getCause());
-      assertArrayEquals(new Throwable[]{second}, error.getSuppressed());
+      assertAll(
+          () -> assertEquals(PSQLState.INVALID_PARAMETER_VALUE.getState(), error.getSQLState()),
+          () -> assertSame(first, error.getCause()),
+          () -> assertArrayEquals(new Throwable[]{second, third}, error.getSuppressed()));
     }
   }
 

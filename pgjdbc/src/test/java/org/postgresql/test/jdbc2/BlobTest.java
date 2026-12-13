@@ -5,6 +5,7 @@
 
 package org.postgresql.test.jdbc2;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -114,14 +115,20 @@ class BlobTest {
       object.getOutputStream().write(1);
       assertThrows(SQLException.class, () -> statement.execute("SELECT 1 / 0"));
       SQLException error = assertThrows(SQLException.class, object::close);
-      assertEquals(PSQLState.DATA_ERROR.getState(), error.getSQLState());
-      IOException flushFailure = assertInstanceOf(IOException.class, error.getCause());
-      SQLException writeFailure = assertInstanceOf(SQLException.class, flushFailure.getCause());
-      assertEquals(PSQLState.IN_FAILED_SQL_TRANSACTION.getState(), writeFailure.getSQLState());
-      Throwable[] suppressed = error.getSuppressed();
-      assertEquals(1, suppressed.length);
-      assertEquals(PSQLState.IN_FAILED_SQL_TRANSACTION.getState(),
-          assertInstanceOf(SQLException.class, suppressed[0]).getSQLState());
+      assertAll(
+          () -> assertEquals(PSQLState.DATA_ERROR.getState(), error.getSQLState()),
+          () -> {
+            IOException flushFailure = assertInstanceOf(IOException.class, error.getCause());
+            SQLException writeFailure = assertInstanceOf(SQLException.class, flushFailure.getCause());
+            assertEquals(PSQLState.IN_FAILED_SQL_TRANSACTION.getState(),
+                writeFailure.getSQLState(), "lo_write");
+          },
+          () -> {
+            Throwable[] suppressed = error.getSuppressed();
+            assertEquals(1, suppressed.length);
+            assertEquals(PSQLState.IN_FAILED_SQL_TRANSACTION.getState(),
+                assertInstanceOf(SQLException.class, suppressed[0]).getSQLState(), "lo_close");
+          });
     } finally {
       con.rollback();
     }
