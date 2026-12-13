@@ -947,12 +947,6 @@ final class ArrayEncoding {
     }
   };
 
-  private static void appendByteaElement(StringBuilder sb, byte[] value) {
-    sb.append("\"\\\\x");
-    PGbytea.appendHexString(sb, value, 0, value.length);
-    sb.append('"');
-  }
-
   private static final AbstractArrayEncoder<Object[]> OBJECT_ARRAY = new AbstractArrayEncoder<Object[]>(0, 0) {
 
     @Override
@@ -1002,6 +996,12 @@ final class ArrayEncoding {
       sb.append('}');
     }
   };
+
+  private static void appendByteaElement(StringBuilder sb, byte[] value) {
+    sb.append("\"\\\\x");
+    PGbytea.appendHexString(sb, value, 0, value.length);
+    sb.append('"');
+  }
 
   @SuppressWarnings("rawtypes")
   private static final Map<Class, AbstractArrayEncoder> ARRAY_CLASS_TO_ENCODER = new HashMap<>(
