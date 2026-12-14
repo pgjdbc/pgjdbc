@@ -63,12 +63,12 @@ public class BlobInputStream extends InputStream {
   private long markPosition = -1;
 
   /**
-   * Whether the server offset is unknown because a call that moves it failed. The server checks
-   * for a cancel request only after a fast-path function returns, so a call can move the offset
-   * and still fail, and a rollback to a savepoint keeps a large object that was opened before the
-   * savepoint open at the moved offset. Set before each call that moves the offset and cleared
-   * when the call succeeds; while it is set, the next call that reads from the server first seeks
-   * back to {@link #absolutePosition}.
+   * Whether the server offset is unknown because a call that moves it failed. A fast-path call can
+   * move the offset and still fail, for example when the server acts on a cancel request after
+   * {@code loread} has advanced the offset, and a rollback to a savepoint keeps a large object that
+   * was opened before the savepoint open at the moved offset. Set before each call that moves the
+   * offset and cleared when the call succeeds; while it is set, the next call that reads from the
+   * server first seeks back to {@link #absolutePosition}.
    */
   private boolean serverPositionUnknown;
 
@@ -253,7 +253,7 @@ public class BlobInputStream extends InputStream {
           absolutePosition -= bytesCopied;
           throw new IOException(
               GT.tr("Can not read data from large object {0}, position: {1}, buffer size: {2}",
-                  lo.getLongOID(), absolutePosition, len),
+                  lo.getLongOID(), absolutePosition, len + bytesCopied),
               ex);
         }
         bytesCopied += bytesRead;
@@ -420,8 +420,9 @@ public class BlobInputStream extends InputStream {
   }
 
   /**
-   * Seeks the server offset to {@code position}. The flag is set before the call and cleared
-   * when it succeeds, so a failed seek leaves the next call to try again.
+   * Seeks the server offset to {@code position}. {@link #serverPositionUnknown} is set before the
+   * call and cleared when it succeeds, so after a failed seek the next read from the server first
+   * seeks to {@link #absolutePosition}.
    *
    * @param lo the large object
    * @param position the absolute offset to seek to

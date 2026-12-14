@@ -28,7 +28,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -390,10 +389,10 @@ class BlobTest {
   }
 
   /**
-   * A large object whose next call runs on the server and then fails, as a call does when a
-   * cancel request arrives after the server ran the function: the server checks for interrupts
-   * only after a fast-path function returns, so {@code loread} or {@code lo_lseek64} has already
-   * moved the descriptor's offset when the call reports the cancellation.
+   * A large object whose next call runs on the server and then fails, as a call does when the
+   * server acts on a cancel request after the function has moved the descriptor's offset: here
+   * {@code loread} or {@code lo_lseek64} has already moved the offset when the call reports the
+   * cancellation.
    */
   private static final class CancelledAfterRunLargeObject extends LargeObject {
     private boolean cancelNextCall;
@@ -468,86 +467,129 @@ class BlobTest {
   }
 
   /**
+   * Fills the stream's position with the second 1024-byte block (all bytes 1), makes
+   * {@code failingCall} fail after the server moved the offset, and rolls back to a savepoint
+   * taken before the stream moved. The stream must then read from offset 1024, where it was
+   * before the failed call, not from where the failed call left the server.
+   */
+  private void failAndRollBackToSavepoint(
+      CancelledAfterRunLargeObject blob, InputStream bis, String failingCall) throws Exception {
+    Savepoint savepoint = con.setSavepoint();
+    // Move to the second 1024-byte block, whose bytes are all 1
+    assertEquals(1024L, bis.skip(1024));
+
+    blob.cancelNextCall();
+    IOException e = assertThrows(IOException.class, () -> {
+      switch (failingCall) {
+        case "read()":
+          bis.read();
+          break;
+        case "read(small buffer)":
+          bis.read(new byte[16]);
+          break;
+        case "read(large buffer)":
+          // Must exceed maxBufferSize so the call uses lo.read(dest, off, len)
+          bis.read(new byte[512 * 1024]);
+          break;
+        case "skip":
+          bis.skip(2048);
+          break;
+        case "reset":
+          bis.reset();
+          break;
+        default:
+          throw new IllegalArgumentException(failingCall);
+      }
+    });
+    assertEquals(PSQLState.QUERY_CANCELED.getState(),
+        ((SQLException) e.getCause()).getSQLState());
+    con.rollback(savepoint);
+  }
+
+  /**
    * After a call that moved the server offset and then failed, and a rollback to a savepoint,
    * which keeps a large object opened before the savepoint open at the moved offset, the stream
    * must read from the offset it held before the failed call, not from where the failed call left
-   * the server.
+   * the server. This test recovers with single byte reads.
    */
   @ParameterizedTest
-  @CsvSource({
-      "read(), read()",
-      "read(), read(buffer)",
-      "read(small buffer), read()",
-      "read(small buffer), read(buffer)",
-      "read(large buffer), read()",
-      "read(large buffer), read(buffer)",
-      "skip, read()",
-      "skip, read(buffer)",
-      "reset, read()",
-      "reset, read(buffer)",
-  })
-  void readsFromItsPositionAfterAFailedCallAndARollbackToSavepoint(
-      String failingCall, String recoveringCall) throws Exception {
+  @ValueSource(strings = {
+      "read()", "read(small buffer)", "read(large buffer)", "skip", "reset"})
+  void readsAByteFromItsPositionAfterAFailedCallAndARollbackToSavepoint(String failingCall)
+      throws Exception {
     long loid = createMediumLargeObject();
     Fastpath fastpath = ((PGConnection) con).getFastpathAPI();
 
     try (CancelledAfterRunLargeObject blob = new CancelledAfterRunLargeObject(fastpath, loid)) {
       InputStream bis = blob.getInputStream();
-      Savepoint savepoint = con.setSavepoint();
-      // Move to the second 1024-byte block, whose bytes are all 1
-      assertEquals(1024L, bis.skip(1024));
+      failAndRollBackToSavepoint(blob, bis, failingCall);
 
-      blob.cancelNextCall();
-      IOException e = assertThrows(IOException.class, () -> {
-        switch (failingCall) {
-          case "read()":
-            bis.read();
-            break;
-          case "read(small buffer)":
-            bis.read(new byte[16]);
-            break;
-          case "read(large buffer)":
-            // Must exceed maxBufferSize so the call uses lo.read(dest, off, len)
-            bis.read(new byte[512 * 1024]);
-            break;
-          case "skip":
-            bis.skip(2048);
-            break;
-          case "reset":
-            bis.reset();
-            break;
-          default:
-            throw new IllegalArgumentException(failingCall);
-        }
-      });
-      assertEquals(PSQLState.QUERY_CANCELED.getState(),
-          ((SQLException) e.getCause()).getSQLState());
-      con.rollback(savepoint);
+      assertEquals(1, bis.read(), "the byte at offset 1024, where the stream was before the failed "
+          + failingCall);
+      byte[] rest = new byte[1023];
+      assertEquals(1023, bis.read(rest));
+      byte[] expected = new byte[1023];
+      Arrays.fill(expected, (byte) 1);
+      assertArrayEquals(expected, rest);
+      assertEquals(2, bis.read(), "the byte at offset 2048");
+    }
+  }
 
-      if (recoveringCall.equals("read()")) {
-        assertEquals(1, bis.read(), "the byte at offset 1024, where the stream was before the failed "
-            + failingCall);
-        byte[] rest = new byte[1023];
-        assertEquals(1023, bis.read(rest));
-        byte[] expected = new byte[1023];
-        Arrays.fill(expected, (byte) 1);
-        assertArrayEquals(expected, rest);
-        assertEquals(2, bis.read(), "the byte at offset 2048");
-      } else if (recoveringCall.equals("read(buffer)")) {
-        byte[] got = new byte[16];
-        assertEquals(16, bis.read(got), "the first 16 bytes at offset 1024 after " + failingCall);
-        byte[] ones = new byte[16];
-        Arrays.fill(ones, (byte) 1);
-        assertArrayEquals(ones, got);
-        byte[] rest = new byte[1008];
-        assertEquals(1008, bis.read(rest));
-        byte[] expected = new byte[1008];
-        Arrays.fill(expected, (byte) 1);
-        assertArrayEquals(expected, rest);
-        assertEquals(2, bis.read(), "the byte at offset 2048");
-      } else {
-        throw new IllegalArgumentException(recoveringCall);
+  /**
+   * Same as {@link #readsAByteFromItsPositionAfterAFailedCallAndARollbackToSavepoint(String)},
+   * but the stream recovers with a read into a small array, which refills the buffer.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "read()", "read(small buffer)", "read(large buffer)", "skip", "reset"})
+  void readsIntoABufferFromItsPositionAfterAFailedCallAndARollbackToSavepoint(String failingCall)
+      throws Exception {
+    long loid = createMediumLargeObject();
+    Fastpath fastpath = ((PGConnection) con).getFastpathAPI();
+
+    try (CancelledAfterRunLargeObject blob = new CancelledAfterRunLargeObject(fastpath, loid)) {
+      InputStream bis = blob.getInputStream();
+      failAndRollBackToSavepoint(blob, bis, failingCall);
+
+      byte[] got = new byte[16];
+      assertEquals(16, bis.read(got), "the first 16 bytes at offset 1024 after " + failingCall);
+      byte[] ones = new byte[16];
+      Arrays.fill(ones, (byte) 1);
+      assertArrayEquals(ones, got);
+      byte[] rest = new byte[1008];
+      assertEquals(1008, bis.read(rest));
+      byte[] expected = new byte[1008];
+      Arrays.fill(expected, (byte) 1);
+      assertArrayEquals(expected, rest);
+      assertEquals(2, bis.read(), "the byte at offset 2048");
+    }
+  }
+
+  /**
+   * Same as {@link #readsAByteFromItsPositionAfterAFailedCallAndARollbackToSavepoint(String)},
+   * but the stream recovers with a read into an array of at least 512 KiB, which reads directly
+   * into the caller's array with {@code lo.read(dest, off, len)}.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "read()", "read(small buffer)", "read(large buffer)", "skip", "reset"})
+  void readsIntoALargeBufferFromItsPositionAfterAFailedCallAndARollbackToSavepoint(
+      String failingCall) throws Exception {
+    long loid = createMediumLargeObject();
+    Fastpath fastpath = ((PGConnection) con).getFastpathAPI();
+
+    try (CancelledAfterRunLargeObject blob = new CancelledAfterRunLargeObject(fastpath, loid)) {
+      InputStream bis = blob.getInputStream();
+      failAndRollBackToSavepoint(blob, bis, failingCall);
+
+      byte[] got = new byte[512 * 1024];
+      int n = bis.read(got);
+      // The object is 96 KiB, so the read returns what is left after offset 1024
+      assertEquals(96 * 1024 - 1024, n, "the bytes from offset 1024 to the end after " + failingCall);
+      for (int i = 0; i < 1024; i++) {
+        assertEquals(1, got[i], "the byte at offset " + (1024 + i));
       }
+      assertEquals(2, got[1024], "the byte at offset 2048");
     }
   }
 
@@ -568,9 +610,15 @@ class BlobTest {
       assertEquals(0, bis.read());
       blob.cancelNextCall();
       // Copies the remaining 65535 buffered bytes, then loread fails
-      assertThrows(IOException.class, () -> bis.read(new byte[70000]));
+      IOException e = assertThrows(IOException.class, () -> bis.read(new byte[70000]));
+      assertTrue(e.getMessage().matches("(?s).*position: 1, buffer size: 70\\D?000"),
+          "the message reports the restored position and the length the caller asked for: "
+              + e.getMessage());
       con.rollback(savepoint);
-      assertEquals(0, bis.read(), "the byte at offset 1, where the stream was before the failed read");
+      byte[] rest = new byte[1023];
+      assertEquals(1023, bis.read(rest), "bytes from offset 1, where the stream was before the failed read");
+      assertArrayEquals(new byte[1023], rest);
+      assertEquals(1, bis.read(), "the byte at offset 1024");
     }
   }
 
@@ -621,6 +669,26 @@ class BlobTest {
       assertTrue(n > 0);
       assertEquals(seeksAfterSkip, blob.seekCalls(),
           "reads with no failure must not seek after skip");
+    }
+  }
+
+  /**
+   * A successful {@code read(byte[], int, int)} that reaches the server must clear the unknown
+   * offset flag, so the next read from the server does not seek either. Without that, every
+   * array read that reaches the server would add a round trip to the one after it.
+   */
+  @Test
+  void successfulArrayReadsDoNotSeekTheNextServerRead() throws Exception {
+    long loid = createMediumLargeObject();
+    Fastpath fastpath = ((PGConnection) con).getFastpathAPI();
+
+    try (CountingSeekLargeObject blob = new CountingSeekLargeObject(fastpath, loid)) {
+      InputStream bis = blob.getInputStream();
+      // Server read that refills the buffer
+      assertEquals(16, bis.read(new byte[16]));
+      // Drains the buffer, then makes a second server read
+      assertEquals(80 * 1024, bis.read(new byte[80 * 1024]));
+      assertEquals(0, blob.seekCalls(), "seeks after two reads into an array");
     }
   }
 
