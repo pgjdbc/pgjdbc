@@ -999,13 +999,15 @@ final class ArrayEncoding {
           }
         } else {
           String element = array[i].toString();
-          if (array[i] instanceof java.sql.Date || array[i] instanceof java.sql.Timestamp) {
+          // Allow one day after 1 AD (Julian) at midnight UTC for time zones west of UTC.
+          if ((array[i] instanceof java.sql.Date || array[i] instanceof java.sql.Timestamp)
+              && ((java.util.Date) array[i]).getTime() < -62_135_769_600_000L + 86_400_000L) {
             if (calendar == null) {
               // Match the JVM default time zone used by the element's toString().
               calendar = new GregorianCalendar(Locale.ROOT);
             }
             calendar.setTime((java.util.Date) array[i]);
-            if (calendar.get(Calendar.ERA) == GregorianCalendar.BC && !element.endsWith(" BC")) {
+            if (calendar.get(Calendar.ERA) == GregorianCalendar.BC) {
               element += " BC";
             }
           }

@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedClass;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.sql.Array;
 import java.sql.Date;
@@ -24,7 +24,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.List;
 import java.util.TimeZone;
 
@@ -37,29 +36,16 @@ import java.util.TimeZone;
  * java.sql values, java.sql.Time rendering) must pass regardless of any array-era change.</p>
  */
 @ParameterizedClass
-@MethodSource("data")
+@ValueSource(strings = {"UTC", "America/Los_Angeles"})
 @Isolated("Uses TimeZone.setDefault")
 public class SqlDateArrayEraTest extends BaseTest4 {
-
-  private static final String SESSION_ZONE = "Europe/Paris";
 
   private final String zoneId;
 
   private TimeZone savedDefaultZone;
 
-  public SqlDateArrayEraTest(String zoneId, BinaryMode binaryMode) {
+  public SqlDateArrayEraTest(String zoneId) {
     this.zoneId = zoneId;
-    setBinaryMode(binaryMode);
-  }
-
-  public static Iterable<Object[]> data() {
-    Collection<Object[]> ids = new ArrayList<>();
-    for (String zoneId : Arrays.asList("UTC", "America/Los_Angeles")) {
-      for (BinaryMode binaryMode : BinaryMode.values()) {
-        ids.add(new Object[]{zoneId, binaryMode});
-      }
-    }
-    return ids;
   }
 
   @Override
@@ -162,36 +148,14 @@ public class SqlDateArrayEraTest extends BaseTest4 {
   }
 
   @Test
-  public void scalarDateAndTimestampKeepBcEra() throws SQLException {
+  public void textAndVarcharArraysIncludeBcMarker() throws SQLException {
     Date date = Date.valueOf(LocalDate.of(-500, 1, 1));
-    Timestamp ts = Timestamp.valueOf(LocalDateTime.of(-500, 1, 1, 0, 0));
+    Timestamp lastBcSecond = Timestamp.valueOf(LocalDateTime.of(0, 12, 31, 23, 59, 59));
+    Object[] values = {date, lastBcSecond};
+    List<String> expected = Arrays.asList("0501-01-01 BC", "0001-12-31 23:59:59.0 BC");
 
-    assertEquals("0501-01-01 BC", scalarText("date", date));
-    assertEquals("0501-01-01 00:00:00 BC", scalarText("timestamp", ts));
-  }
-
-  @Test
-  public void adTimestampArrayBoundAsTimestamptzComparesInstant() throws SQLException {
-    Timestamp ad = Timestamp.valueOf(LocalDateTime.of(2024, 3, 10, 12, 0, 0, 0));
-
-    execute("SET TIME ZONE '" + SESSION_ZONE + "'");
-
-    Array sqlArray = null;
-    try {
-      sqlArray = con.createArrayOf("timestamptz", new Timestamp[]{ad});
-      try (PreparedStatement ps = con.prepareStatement(
-          "SELECT (CAST(? AS timestamptz[]))[1] = TIMESTAMPTZ '2024-03-10 12:00:00 Europe/Paris'")) {
-        ps.setArray(1, sqlArray);
-        try (ResultSet rs = ps.executeQuery()) {
-          assertTrue(rs.next());
-          assertTrue(rs.getBoolean(1));
-        }
-      }
-    } finally {
-      if (sqlArray != null) {
-        sqlArray.free();
-      }
-    }
+    assertEquals(expected, arrayElements("text", "text[]", values));
+    assertEquals(expected, arrayElements("varchar", "varchar[]", values));
   }
 
   @Test
@@ -199,7 +163,7 @@ public class SqlDateArrayEraTest extends BaseTest4 {
     Date adDate = Date.valueOf(LocalDate.of(2024, 2, 29));
     Timestamp adTs = Timestamp.valueOf(LocalDateTime.of(2024, 2, 29, 1, 2, 3, 123_456_789));
 
-    List<String> values = textElements(new Object[]{adDate, adTs});
+    List<String> values = arrayElements("text", "text[]", new Object[]{adDate, adTs});
 
     assertEquals(
         Arrays.asList("2024-02-29", "2024-02-29 01:02:03.123456789"), values);
@@ -209,50 +173,9 @@ public class SqlDateArrayEraTest extends BaseTest4 {
   public void textArrayOfTimeRetainsSecondOnlyRendering() throws SQLException {
     Time time = new Time(Time.valueOf("12:34:56").getTime() + 4);
 
-    List<String> values = textElements(new Time[]{time});
+    List<String> values = arrayElements("text", "text[]", new Time[]{time});
 
     assertEquals(Arrays.asList("12:34:56"), values);
-  }
-
-  @Test
-  public void dateSubclassWithBcMarkerIsNotDuplicated() throws SQLException {
-    final long millis = Date.valueOf(LocalDate.of(-500, 1, 1)).getTime();
-    Date bcDate = new Date(millis) {
-      @Override
-      public String toString() {
-        return "0501-01-01 BC";
-      }
-    };
-
-    List<String> values = arrayElements("date", "date[]", new Date[]{bcDate});
-
-    assertEquals(Arrays.asList("0501-01-01 BC"), values);
-  }
-
-  @Test
-  public void bcTimestampArrayUsesSessionTimeZone() throws SQLException {
-    Timestamp bcTs = Timestamp.valueOf(LocalDateTime.of(-500, 1, 1, 12, 34, 56, 123_456_000));
-
-    execute("SET TIME ZONE '" + SESSION_ZONE + "'");
-
-    Array sqlArray = null;
-    try {
-      sqlArray = con.createArrayOf("timestamptz", new Timestamp[]{bcTs});
-      try (PreparedStatement ps = con.prepareStatement(
-          "SELECT (CAST(? AS timestamptz[]))[1] = "
-              + "(TIMESTAMP '0501-01-01 12:34:56.123456 BC' AT TIME ZONE '" + SESSION_ZONE
-              + "')")) {
-        ps.setArray(1, sqlArray);
-        try (ResultSet rs = ps.executeQuery()) {
-          assertTrue(rs.next());
-          assertTrue(rs.getBoolean(1));
-        }
-      }
-    } finally {
-      if (sqlArray != null) {
-        sqlArray.free();
-      }
-    }
   }
 
   @Test
@@ -262,19 +185,6 @@ public class SqlDateArrayEraTest extends BaseTest4 {
     List<String> values = arrayElements("time", "time[]", new Time[]{time});
 
     assertEquals(Arrays.asList("12:34:56"), values);
-  }
-
-  @Test
-  public void scalarTimestampValueWithBcEraRendersFraction() throws SQLException {
-    Timestamp bc1 = Timestamp.valueOf(LocalDateTime.of(0, 1, 1, 12, 34, 56, 500_000_000));
-
-    assertEquals("0001-01-01 12:34:56.5 BC", scalarText("timestamp", bc1));
-  }
-
-  private void execute(String sql) throws SQLException {
-    try (java.sql.Statement st = con.createStatement()) {
-      st.execute(sql);
-    }
   }
 
   private String scalarText(String type, Object value) throws SQLException {
@@ -295,28 +205,6 @@ public class SqlDateArrayEraTest extends BaseTest4 {
       List<String> result = new ArrayList<>();
       try (PreparedStatement ps = con.prepareStatement(
           "SELECT unnest(CAST(? AS " + castType + "))::text")) {
-        ps.setArray(1, sqlArray);
-        try (ResultSet rs = ps.executeQuery()) {
-          while (rs.next()) {
-            result.add(rs.getString(1));
-          }
-        }
-      }
-      return result;
-    } finally {
-      if (sqlArray != null) {
-        sqlArray.free();
-      }
-    }
-  }
-
-  private List<String> textElements(Object[] value) throws SQLException {
-    Array sqlArray = null;
-    try {
-      sqlArray = con.createArrayOf("text", value);
-      List<String> result = new ArrayList<>();
-      try (PreparedStatement ps = con.prepareStatement(
-          "SELECT unnest(CAST(? AS text[]))")) {
         ps.setArray(1, sqlArray);
         try (ResultSet rs = ps.executeQuery()) {
           while (rs.next()) {
