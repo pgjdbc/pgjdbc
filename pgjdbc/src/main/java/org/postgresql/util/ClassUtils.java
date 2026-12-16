@@ -34,7 +34,10 @@ public final class ClassUtils {
    * @param driverClassLoader the driver's own classloader
    * @param <T> the expected type
    * @return the loaded class as a subclass of the expected type
-   * @throws ClassNotFoundException if none of the classloaders can find the class
+   * @throws ClassNotFoundException if none of the classloaders can find the
+   *     class: the exception from the first classloader tried, to which the
+   *     exception of each later classloader is added as suppressed unless it is
+   *     that same instance, or a new one if there was no classloader to try
    */
   public static <T> Class<? extends T> forName(String className, Class<T> expectedClass,
       ClassLoaderStrategy strategy, @Nullable ClassLoader driverClassLoader)
