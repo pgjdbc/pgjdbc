@@ -4,6 +4,9 @@ Notable changes since version 42.0.0, read the complete [History of Changes](htt
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
+### Added
+* feat: `Connection.createArrayOf("bytea", elements)` now accepts an `Object[]` whose elements are `byte[]`, which JDBI produces when it builds arrays from varargs. Each element is written as one bytea value in the same `\x<hex>` text form a `byte[][]` already uses. Before, the call failed with `UnsupportedOperationException: byte[] nested inside Object[]` [Issue #2630](https://github.com/pgjdbc/pgjdbc/issues/2630) [PR #4569](https://github.com/pgjdbc/pgjdbc/pull/4569)
+
 ### Fixed
 * fix: with GSS encryption, `GSSInputStream.available()` now returns the number of decrypted bytes that have not been read yet. Before, it always returned 0. `PGConnection.getNotifications()` and reads during a non-blocking `COPY` now see those bytes at once [PR #4383](https://github.com/pgjdbc/pgjdbc/pull/4383)
 * fix: a JDBC escape whose keyword is followed by a tab, newline, carriage return, or form feed (`\f`) instead of a space is now processed. This applies to `{d ...}`, `{t ...}`, `{ts ...}`, `{fn ...}`, `{oj ...}`, and `{escape ...}`. `{d\t'1999-01-09'}` was passed through untouched, and the query failed with `ERROR: syntax error at or near "{"` [PR #4392](https://github.com/pgjdbc/pgjdbc/pull/4392)

@@ -170,6 +170,18 @@ public class ArrayTest extends BaseTest4 {
   }
 
   @Test
+  public void testCreateArrayOfBytesFromObjectArray() throws SQLException {
+    Object[] in = {null, new byte[]{1, 2, 3}, new byte[0], new byte[]{0, (byte) 0xFF}};
+    try (PreparedStatement pstmt = conn.prepareStatement("SELECT ?::bytea[]")) {
+      pstmt.setArray(1, conn.createArrayOf("bytea", in));
+      try (ResultSet rs = pstmt.executeQuery()) {
+        assertTrue(rs.next());
+        assertArrayEquals(in, (byte[][]) rs.getArray(1).getArray());
+      }
+    }
+  }
+
+  @Test
   public void testCreateArrayOfBytesFromString() throws SQLException {
 
     assumeMinimumServerVersion("support for bytea[] as string requires hex string support from 9.0",
