@@ -8,4 +8,6 @@
     <suppress checks=".*" files=".*[/\\]messages_[^.]*.java"/>
     <suppress checks="AvoidEscapedUnicodeCharacters"
               files="DatabaseEncodingTest.java"/>
+    <suppress id="directAddSuppressed" files="[/\\]src[/\\]test[/\\]java[/\\]"/>
+    <suppress id="directAddSuppressed" files="[/\\]util[/\\]internal[/\\]Throwables\.java$"/>
 </suppressions>
