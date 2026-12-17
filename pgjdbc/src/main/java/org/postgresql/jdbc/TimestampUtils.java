@@ -63,10 +63,6 @@ public class TimestampUtils {
   private static final long MAX_TIME_NANOS = MAX_TIME.toNanoOfDay();
   private static final OffsetDateTime MAX_OFFSET_DATETIME = OffsetDateTime.MAX.minus(Duration.ofMillis(500));
   private static final LocalDateTime MAX_LOCAL_DATETIME = LocalDateTime.MAX.minus(Duration.ofMillis(500));
-  // low value for dates is   4713 BC
-  private static final LocalDate MIN_LOCAL_DATE = LocalDate.of(4713, 1, 1).with(ChronoField.ERA, IsoEra.BCE.getValue());
-  private static final LocalDateTime MIN_LOCAL_DATETIME = MIN_LOCAL_DATE.atStartOfDay();
-  private static final OffsetDateTime MIN_OFFSET_DATETIME = MIN_LOCAL_DATETIME.atOffset(ZoneOffset.UTC);
   private static final Duration PG_EPOCH_DIFF =
       Duration.between(Instant.EPOCH, LocalDate.of(2000, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC));
 
@@ -1065,7 +1061,7 @@ public class TimestampUtils {
     try (ResourceLock ignore = lock.obtain()) {
       if (LocalDate.MAX.equals(localDate)) {
         return "infinity";
-      } else if (localDate.isBefore(MIN_LOCAL_DATE)) {
+      } else if (LocalDate.MIN.equals(localDate)) {
         return "-infinity";
       }
 
@@ -1157,7 +1153,7 @@ public class TimestampUtils {
     try (ResourceLock ignore = lock.obtain()) {
       if (offsetDateTime.isAfter(MAX_OFFSET_DATETIME)) {
         return "infinity";
-      } else if (offsetDateTime.isBefore(MIN_OFFSET_DATETIME)) {
+      } else if (OffsetDateTime.MIN.equals(offsetDateTime)) {
         return "-infinity";
       }
 
@@ -1226,7 +1222,7 @@ public class TimestampUtils {
     try (ResourceLock ignore = lock.obtain()) {
       if (localDateTime.isAfter(MAX_LOCAL_DATETIME)) {
         return "infinity";
-      } else if (localDateTime.isBefore(MIN_LOCAL_DATETIME)) {
+      } else if (LocalDateTime.MIN.equals(localDateTime)) {
         return "-infinity";
       }
 
