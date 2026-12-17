@@ -5,6 +5,8 @@
 
 package org.postgresql.jdbc;
 
+import static org.postgresql.util.internal.Nullness.castNonNull;
+
 import org.postgresql.core.BaseConnection;
 import org.postgresql.core.Encoding;
 import org.postgresql.core.Oid;
@@ -15,10 +17,12 @@ import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
 
 import org.checkerframework.checker.index.qual.Positive;
+import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Array;
+import java.lang.reflect.Modifier;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.util.HashMap;
@@ -1019,6 +1023,62 @@ final class ArrayEncoding {
     ARRAY_CLASS_TO_ENCODER.put(Boolean.class, BOOLEAN_OBJ_ARRAY);
     ARRAY_CLASS_TO_ENCODER.put(byte[].class, BYTEA_ARRAY);
     ARRAY_CLASS_TO_ENCODER.put(String.class, STRING_ARRAY);
+  }
+
+  /**
+   * Refuses a {@link java.sql.Array} anywhere inside <i>elements</i>.
+   *
+   * <p>PostgreSQL has no array-of-array type: {@code point[]} and {@code point[][]} are the same
+   * type, and the number of dimensions is part of the value. A nested Java array such as
+   * {@code Object[][]} is how a caller asks for another dimension. A {@link java.sql.Array}, on the
+   * other hand, is the JDBC mapping of an SQL ARRAY value, so using one as an element asks for an
+   * element type that does not exist.</p>
+   *
+   * @param typeName
+   *          The element type name the caller passed to {@code createArrayOf}, used in the message.
+   * @param elements
+   *          The elements the caller passed to {@code createArrayOf}.
+   * @throws PSQLException
+   *           if <i>elements</i>, or an array nested in it, has a {@link java.sql.Array} element.
+   */
+  static void checkNoSqlArrayElements(String typeName, Object[] elements) throws PSQLException {
+    String path = findSqlArrayElement(elements);
+    if (path != null) {
+      throw new PSQLException(
+          GT.tr("Cannot use java.sql.Array elements{0} as an element of a {1} array: PostgreSQL has"
+              + " no array-of-array type. Pass its elements instead, for example"
+              + " (Object[]) array.getArray()",
+              path, typeName),
+          PSQLState.INVALID_PARAMETER_TYPE);
+    }
+  }
+
+  /**
+   * Returns the index path, such as {@code [1][0]}, of the first {@link java.sql.Array} in
+   * <i>elements</i> or in an array nested in it, or {@code null} if there is none.
+   */
+  private static @Nullable String findSqlArrayElement(Object[] elements) {
+    // An Object[] class always has a component type
+    Class<?> componentType = castNonNull(elements.getClass().getComponentType());
+    if (!componentType.isArray()
+        && Modifier.isFinal(componentType.getModifiers())
+        && !java.sql.Array.class.isAssignableFrom(componentType)) {
+      // String[], Integer[] and the like: no element can be a java.sql.Array or an Object[]
+      return null;
+    }
+    for (int i = 0; i < elements.length; i++) {
+      Object element = elements[i];
+      if (element instanceof java.sql.Array) {
+        return "[" + i + "]";
+      }
+      if (element instanceof Object[]) {
+        String path = findSqlArrayElement((Object[]) element);
+        if (path != null) {
+          return "[" + i + "]" + path;
+        }
+      }
+    }
+    return null;
   }
 
   /**
