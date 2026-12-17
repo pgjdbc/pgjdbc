@@ -8,6 +8,7 @@ package org.postgresql.gss;
 import static org.postgresql.util.internal.Nullness.castNonNull;
 
 import org.postgresql.util.ByteConverter;
+import org.postgresql.util.GT;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.ietf.jgss.GSSContext;
@@ -23,7 +24,15 @@ public class GSSInputStream extends InputStream {
   private final InputStream wrapped;
   // See https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-GSSAPI
   // The server can be expected to not send encrypted packets of larger than 16kB to the client
-  private byte[] encrypted = new byte[16 * 1024];
+  private static final int MAX_PACKET_SIZE = 16 * 1024;
+  // PQ_GSS_MAX_PACKET_SIZE counts the uint32 length word.
+  private static final int MAX_PAYLOAD_SIZE = MAX_PACKET_SIZE - 4;
+  private static final Runnable NO_OP = new Runnable() {
+    @Override
+    public void run() {
+    }
+  };
+  private final byte[] encrypted = new byte[MAX_PACKET_SIZE];
   private int encryptedPos;
   private int encryptedLength;
 
@@ -35,10 +44,19 @@ public class GSSInputStream extends InputStream {
 
   private final byte[] int1Buf = new byte[1];
 
+  /** Run when a packet length is refused, so the owner can mark itself broken. */
+  private final Runnable onProtocolViolation;
+
   public GSSInputStream(InputStream wrapped, GSSContext gssContext, MessageProp messageProp) {
+    this(wrapped, gssContext, messageProp, NO_OP);
+  }
+
+  public GSSInputStream(InputStream wrapped, GSSContext gssContext, MessageProp messageProp,
+      Runnable onProtocolViolation) {
     this.wrapped = wrapped;
     this.gssContext = gssContext;
     this.messageProp = messageProp;
+    this.onProtocolViolation = onProtocolViolation;
   }
 
   @Override
@@ -50,11 +68,25 @@ public class GSSInputStream extends InputStream {
     return res == -1 ? -1 : int1Buf[0] & 0xFF;
   }
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>Counts the decrypted bytes that have not been read yet. A packet can decrypt to more bytes
+   * than one read asks for, and the rest stays in this stream until the next read. Encrypted bytes
+   * are not counted, because the decrypted length of a packet is unknown until the packet is
+   * decrypted. So a read can return more bytes than this method reports.</p>
+   */
+  @Override
+  public int available() throws IOException {
+    byte[] unencrypted = this.unencrypted;
+    return unencrypted == null ? 0 : unencrypted.length - unencryptedPos;
+  }
+
   @Override
   public int read(byte[] buffer, int pos, int len) throws IOException {
     int n = 0;
-    // Server makes 16KiB frames, so we attempt several reads from the underlying stream
-    // so we don't have to store the unencrypted buffer across GSSInputStream.read calls
+    // A packet holds up to 16 KiB, so keep unwrapping packets while the wrapped stream has bytes,
+    // and fill as much of the caller's buffer as one call can
     while (true) {
       // 1. Reading length from the wrapped stream
       if (lenPos < 4) {
@@ -115,9 +147,11 @@ public class GSSInputStream extends InputStream {
       }
     }
     encryptedLength = ByteConverter.int4(int4Buf, 0);
-    if (encrypted.length < encryptedLength) {
-      // If the buffer is too small, reallocate
-      encrypted = new byte[encryptedLength];
+    // Within the payload maximum the length always fits the buffer.
+    if (encryptedLength < 1 || encryptedLength > MAX_PAYLOAD_SIZE) {
+      onProtocolViolation.run();
+      throw new IOException(GT.tr("Backend declared a GSS packet of {0} bytes, the maximum is {1}.",
+          String.valueOf(encryptedLength), String.valueOf(MAX_PAYLOAD_SIZE)));
     }
     return 1;
   }
@@ -145,11 +179,22 @@ public class GSSInputStream extends InputStream {
         return 0;
       }
     }
+    byte[] unencrypted;
     try {
-      this.unencrypted = gssContext.unwrap(encrypted, 0, encryptedLength, messageProp);
+      unencrypted = gssContext.unwrap(encrypted, 0, encryptedLength, messageProp);
     } catch (GSSException e) {
       throw new IOException(e);
     }
+    // unwrap does not throw for a replayed, reordered or missing token, or one that is only
+    // signed. It reports them in the MessageProp.
+    if (messageProp.isDuplicateToken() || messageProp.isOldToken()
+        || messageProp.isUnseqToken() || messageProp.isGapToken()) {
+      throw new IOException(GT.tr("Backend sent a GSS packet out of sequence."));
+    }
+    if (!messageProp.getPrivacy()) {
+      throw new IOException(GT.tr("Backend sent a GSS packet that is not encrypted."));
+    }
+    this.unencrypted = unencrypted;
     unencryptedPos = 0;
     return 1;
   }

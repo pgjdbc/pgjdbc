@@ -23,6 +23,17 @@
       "matchStrings": [
         "// renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+) versioning=(?<versioning>\\S+)\\s+const MAX_PG = '(?<currentValue>\\d+)'"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "Track the actionlint image that docs.yml runs with docker run. The github-actions manager does not read images in run steps.",
+      "managerFilePatterns": [
+        "/\\.github/workflows/docs\\.yml$/"
+      ],
+      "matchStrings": [
+        "(?<depName>rhysd/actionlint):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [
@@ -32,6 +43,24 @@
         "maven"
       ],
       "groupName": "{{{replace ':.*' '' depName}}}"
+    },
+    {
+      "description": "The com.ongres SCRAM and stringprep libraries are shaded into the driver, so a minor or major update changes the driver's own code. Keep patch updates in a branch of their own: without separateMinorPatch, Renovate offers only the newest non-major version, and a pending minor update would hide every patch update.",
+      "matchPackageNames": [
+        "com.ongres.**"
+      ],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "A minor or major com.ongres update waits for a pgjdbc minor release. Renovate lists it on the Dependency Dashboard and opens the pull request once its checkbox is ticked.",
+      "matchPackageNames": [
+        "com.ongres.**"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor"
+      ],
+      "dependencyDashboardApproval": true
     },
     {
       "groupName": "checkerframework",

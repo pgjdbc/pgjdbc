@@ -12,6 +12,7 @@ import org.postgresql.util.ByteStreamWriter;
 import org.postgresql.util.GT;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
+import org.postgresql.util.internal.Throwables;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
@@ -190,7 +191,7 @@ public class LargeObject
       fp.fastpath("lo_close", args);
     } catch (SQLException e) {
       if (error != null) {
-        error.addSuppressed(e);
+        Throwables.addSuppressed(error, e);
       } else {
         error = e;
       }

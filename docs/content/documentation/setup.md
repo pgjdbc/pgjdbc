@@ -59,7 +59,7 @@ This section describes the steps you need to take before you can write or run pr
 
 ## Getting the Driver
 
-Precompiled versions of the driver can be downloaded from the [PostgreSQL® JDBC web site](https://jdbc.postgresql.org).
+Precompiled versions of the driver can be downloaded from the [PostgreSQL® JDBC web site](/).
 
 Alternatively you can build the driver from source, but you should only need to do this if you are making changes to the source code. To build the JDBC driver, you need gradle and a JDK (currently at least jdk1.8).
 
@@ -84,7 +84,7 @@ when building pgJDBC for distributions, the pgJDBC Gradle build provides a conve
 The Maven-based project contains a version of the JDBC driver with complete functionality, which can be used in production and is still validly buildable
 within the Maven build environment.
 
-The Maven-based project is created with **`gradlew -d :postgresql:sourceDistribution -Prelease -Psigning.gpg.enabled=OFF`**.
+The Maven-based project is created with **`gradlew -d :postgresql:sourceDistribution -Prelease -Psigning.pgp.enabled=OFF`**.
 The produced `*-src.tar.gz` can be then found in `pgjdbc/build/distributions/` directory. JDBC driver can be built from the Maven-based project with **mvn package** or,
 when the tests are to be skipped, with **`mvn -DskipTests package`**.
 
