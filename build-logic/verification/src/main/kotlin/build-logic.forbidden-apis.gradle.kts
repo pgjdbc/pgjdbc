@@ -22,4 +22,11 @@ forbiddenApis {
 tasks.configureEach<CheckForbiddenApis> {
     exclude("**/org/postgresql/util/internal/FileUtils.class")
     exclude("**/org/postgresql/util/internal/JvmHeapAccess.class")
+
+    if(name == "forbiddenApisMain" || name == "forbiddenApisJava11"){
+        signaturesFiles = files(
+            "$rootDir/config/forbidden-apis/forbidden-apis.txt",
+            "$rootDir/config/forbidden-apis/forbidden-apis-main.txt"
+        )
+    }
 }
