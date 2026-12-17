@@ -1000,8 +1000,10 @@ final class ArrayEncoding {
         } else {
           String element = array[i].toString();
           // Allow one day after 1 AD (Julian) at midnight UTC for time zones west of UTC.
-          if ((array[i] instanceof java.sql.Date || array[i] instanceof java.sql.Timestamp)
-              && ((java.util.Date) array[i]).getTime() < -62_135_769_600_000L + 86_400_000L) {
+          @SuppressWarnings("JavaUtilDate")
+          boolean checkEra = (array[i] instanceof java.sql.Date || array[i] instanceof java.sql.Timestamp)
+              && ((java.util.Date) array[i]).getTime() < -62_135_769_600_000L + 86_400_000L;
+          if (checkEra) {
             if (calendar == null) {
               // Match the JVM default time zone used by the element's toString().
               calendar = new GregorianCalendar(Locale.ROOT);
