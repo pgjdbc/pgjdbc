@@ -4,6 +4,9 @@ Notable changes since version 42.0.0, read the complete [History of Changes](htt
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
+### Added
+* feat: add `tcpKeepAliveCount`, `tcpKeepAliveIdle` and `tcpKeepAliveInterval` connection properties to set the TCP keep-alive probe count, idle time and interval instead of the operating system's defaults. They apply only with `tcpKeepAlive=true`, on Linux and macOS from JDK 11, AIX from JDK 21 and Windows from JDK 22; elsewhere the driver logs `Ignoring tcpKeepAliveIdle: ...` and connects without the option. A zero or negative value fails the connection with `tcpKeepAliveIdle parameter value must be a positive integer but was: 0`, and a value the operating system rejects with `The operating system rejected tcpKeepAliveIdle=...` [Issue #2487](https://github.com/pgjdbc/pgjdbc/issues/2487) [PR #3964](https://github.com/pgjdbc/pgjdbc/pull/3964)
+
 ### Fixed
 * fix: with GSS encryption, `GSSInputStream.available()` now returns the number of decrypted bytes that have not been read yet. Before, it always returned 0. `PGConnection.getNotifications()` and reads during a non-blocking `COPY` now see those bytes at once [PR #4383](https://github.com/pgjdbc/pgjdbc/pull/4383)
 * fix: a JDBC escape whose keyword is followed by a tab, newline, carriage return, or form feed (`\f`) instead of a space is now processed. This applies to `{d ...}`, `{t ...}`, `{ts ...}`, `{fn ...}`, `{oj ...}`, and `{escape ...}`. `{d\t'1999-01-09'}` was passed through untouched, and the query failed with `ERROR: syntax error at or near "{"` [PR #4392](https://github.com/pgjdbc/pgjdbc/pull/4392)
