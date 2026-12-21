@@ -99,14 +99,17 @@ public class PGline extends PGobject implements Serializable, Cloneable {
   }
 
   private void setValue(double x1, double y1, double x2, double y2) {
+    // Same coefficients as PostgreSQL's line_construct_pts: the line is a*x + b*y + c = 0
     if (x1 == x2) {
+      // Vertical line x = x1
       a = -1;
       b = 0;
+      c = x1;
     } else {
       a = (y2 - y1) / (x2 - x1);
       b = -1;
+      c = y1 - a * x1;
     }
-    c = y1 - a * x1;
   }
 
   /**
@@ -153,9 +156,7 @@ public class PGline extends PGobject implements Serializable, Cloneable {
       }
       PGpoint point1 = new PGpoint(t.getToken(0));
       PGpoint point2 = new PGpoint(t.getToken(1));
-      a = point2.x - point1.x;
-      b = point2.y - point1.y;
-      c = point1.y;
+      setValue(point1.x, point1.y, point2.x, point2.y);
     }
   }
 
