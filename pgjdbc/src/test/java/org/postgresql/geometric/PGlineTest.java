@@ -6,6 +6,10 @@
 package org.postgresql.geometric;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import org.postgresql.util.PSQLException;
+import org.postgresql.util.PSQLState;
 
 import org.junit.jupiter.api.Test;
 
@@ -51,5 +55,21 @@ class PGlineTest {
   @Test
   void pointsTextMatchesPointsConstructor() throws Exception {
     assertEquals(new PGline(new PGpoint(1, 3), new PGpoint(3, 7)), new PGline("[(1,3),(3,7)]"));
+  }
+
+  @Test
+  void equalPointsTextIsRejected() {
+    // SELECT line '[(1,1),(1,1)]' fails: must be two distinct points
+    PSQLException e =
+        assertThrows(PSQLException.class, () -> new PGline("[(1,1),(1,1)]"));
+    assertEquals(PSQLState.DATA_TYPE_MISMATCH.getState(), e.getSQLState());
+  }
+
+  @Test
+  void equalPointsGiveALineTheServerRejects() {
+    // The server rejects a line whose A and B are both zero
+    assertEquals("{0.0,0.0,0.0}", new PGline(1, 1, 1, 1).getValue());
+    assertEquals("{0.0,0.0,0.0}", new PGline(new PGpoint(1, 1), new PGpoint(1, 1)).getValue());
+    assertEquals("{0.0,0.0,0.0}", new PGline(new PGlseg(1, 1, 1, 1)).getValue());
   }
 }
