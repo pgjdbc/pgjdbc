@@ -29,6 +29,6 @@
     font-display: swap;
     src: local(''),
       /* Modern Browsers */
-      url("../fonts/" +$path+".woff") format("woff");
+      url("../fonts/" + $path + ".woff") format("woff");
   }
 }
