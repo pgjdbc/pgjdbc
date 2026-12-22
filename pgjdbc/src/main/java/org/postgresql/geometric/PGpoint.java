@@ -72,15 +72,25 @@ public class PGpoint extends PGobject implements PGBinaryObject, Serializable, C
 
   /**
    * @param s Definition of this point in PostgreSQL's syntax
-   * @throws SQLException on conversion failure
+   * @throws SQLException on conversion failure; the point keeps its previous
+   *     value
    */
   @Override
   public void setValue(@Nullable String s) throws SQLException {
-    isNull = s == null;
     if (s == null) {
+      isNull = true;
       return;
     }
+    // setValue can be called on a point that already holds a value, so the
+    // fields may change only once the whole string has parsed: a failed
+    // conversion must leave the point as it was.
     PGtokenizer t = new PGtokenizer(PGtokenizer.removePara(s), ',');
+    if (t.getSize() != 2) {
+      throw new PSQLException(GT.tr("Conversion to type {0} failed: {1}.", type, s),
+          PSQLState.DATA_TYPE_MISMATCH);
+    }
+    double x;
+    double y;
     try {
       x = Double.parseDouble(t.getToken(0));
       y = Double.parseDouble(t.getToken(1));
@@ -88,6 +98,9 @@ public class PGpoint extends PGobject implements PGBinaryObject, Serializable, C
       throw new PSQLException(GT.tr("Conversion to type {0} failed: {1}.", type, s),
           PSQLState.DATA_TYPE_MISMATCH, e);
     }
+    this.x = x;
+    this.y = y;
+    isNull = false;
   }
 
   /**
