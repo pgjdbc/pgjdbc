@@ -13,6 +13,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import org.postgresql.PGStatement;
 import org.postgresql.core.ServerVersion;
+import org.postgresql.jdbc.PgConnection;
+import org.postgresql.jdbc.PreferQueryMode;
 import org.postgresql.test.TestUtil;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
@@ -82,6 +84,10 @@ class ExplainPlanTest {
 
   @Test
   void currentPlanShowsTheServerSwitchingToTheGenericPlan() throws Exception {
+    // A simple-query-mode connection never server-prepares, so the current
+    // plan is a custom plan every time and the switch cannot appear
+    assumeTrue(
+        con.unwrap(PgConnection.class).getPreferQueryMode() != PreferQueryMode.SIMPLE);
     try (PreparedStatement ps = prepareOrders()) {
       ps.setLong(1, 42);
       for (int i = 0; i < 6; i++) {
