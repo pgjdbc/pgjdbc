@@ -145,6 +145,32 @@ public class ByteStreamWriterTest extends BaseTest4 {
   }
 
   @Test
+  public void readOnlyBufferIsSentAgainWhenTheStatementIsExecutedAgain() throws Exception {
+    byte[] data = {1, 2, 3, 4};
+    try (PreparedStatement ps = con.prepareStatement("select ?")) {
+      ps.setObject(1, ByteStreamWriter.of(ByteBuffer.wrap(data).asReadOnlyBuffer()));
+      ps.executeQuery().close();
+      try (ResultSet rs = ps.executeQuery()) {
+        rs.next();
+        assertArrayEquals(data, rs.getBytes(1), "value the server got in the second execution");
+      }
+    }
+  }
+
+  @Test
+  public void readOnlyBufferIsSentAfterStatementToString() throws Exception {
+    byte[] data = {1, 2, 3, 4};
+    try (PreparedStatement ps = con.prepareStatement("select ?")) {
+      ps.setObject(1, ByteStreamWriter.of(ByteBuffer.wrap(data).asReadOnlyBuffer()));
+      assertEquals("select '\\x01020304'::bytea", ps.toString(), "PreparedStatement.toString()");
+      try (ResultSet rs = ps.executeQuery()) {
+        rs.next();
+        assertArrayEquals(data, rs.getBytes(1), "value the server got after toString()");
+      }
+    }
+  }
+
+  @Test
   public void testLength10Kb() throws Exception {
     ByteBuffer testData = testData(10 * 1024);
     insertStream(testData);
