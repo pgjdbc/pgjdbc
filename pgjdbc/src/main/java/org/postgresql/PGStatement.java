@@ -5,7 +5,10 @@
 
 package org.postgresql;
 
+import org.postgresql.util.GT;
+
 import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
 
 /**
  * This interface defines the public PostgreSQL extensions to java.sql.Statement. All Statements
@@ -94,4 +97,45 @@ public interface PGStatement {
    * @return state of adaptive fetch (turned on or off)
    */
   boolean getAdaptiveFetch();
+
+  /**
+   * Returns the generic plan of this statement's SQL, the plan the server builds without looking
+   * at any parameter value, as the text that {@code EXPLAIN (GENERIC_PLAN)} returns.
+   *
+   * <p>Parameters do not have to be set, no parameter value is read, and the server-side plan
+   * cache entry of this statement is untouched. Requires PostgreSQL 16 or later and a
+   * {@code PreparedStatement}; the SQL must be a single statement.</p>
+   *
+   * @return the plan text, one plan row per line
+   * @throws SQLException when the server is older than 16, the SQL holds more than one statement,
+   *         or the statement is not a {@code PreparedStatement}
+   */
+  default String explainGenericPlan() throws SQLException {
+    throw new SQLFeatureNotSupportedException(
+        GT.tr("Plan inspection requires a PreparedStatement."));
+  }
+
+  /**
+   * Returns the plan the next execution of this statement would use, as the text that
+   * {@code EXPLAIN} returns.
+   *
+   * <p>Once the statement is server-prepared, this runs {@code EXPLAIN EXECUTE} on the
+   * server-side statement, so the result reflects the server's own choice between the custom and
+   * the generic plan. The server counts that as one use of the cached plan, so inspecting the
+   * plan advances the point at which the server switches to the generic plan. Before the
+   * statement is server-prepared, this runs {@code EXPLAIN} with the parameter values written as
+   * literals, which matches the custom plans the server builds in that phase.</p>
+   *
+   * <p>Every parameter must be set, and each value must be writable as a literal: a parameter
+   * set from a stream cannot be re-read and is rejected. The SQL must be a single statement and
+   * the statement must be a {@code PreparedStatement}.</p>
+   *
+   * @return the plan text, one plan row per line
+   * @throws SQLException when a parameter is unset or cannot be written as a literal, the SQL
+   *         holds more than one statement, or the statement is not a {@code PreparedStatement}
+   */
+  default String explainCurrentPlan() throws SQLException {
+    throw new SQLFeatureNotSupportedException(
+        GT.tr("Plan inspection requires a PreparedStatement."));
+  }
 }
