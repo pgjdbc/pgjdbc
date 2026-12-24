@@ -42,6 +42,10 @@ import java.util.regex.Pattern;
  * entries, and splits a multi-statement query only when that query alone fills the estimated
  * receive buffer.
  *
+ * <p>The first statement of an execution is sent without a forced Sync, even when its estimate
+ * alone reaches the limit. A batch that an error stops at a forced Sync sends no further
+ * statement, and its estimate does not force a Sync in the next query.</p>
+ *
  * <p>The Execute counts use the driver's estimates: 250 bytes
  * ({@code NODATA_QUERY_RESPONSE_SIZE_BYTES}) for an undescribed statement, and 64000 bytes
  * ({@code MAX_BUFFERED_RECV_BYTES}) for a described result with an unbounded column such as

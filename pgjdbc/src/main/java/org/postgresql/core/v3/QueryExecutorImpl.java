@@ -1798,7 +1798,8 @@ public class QueryExecutorImpl extends QueryExecutorBase {
 
     // Check a composite query before sending its first statement. In the extended protocol
     // with auto-commit, a Sync between statements commits the leading statements. secureProgress
-    // can treat the entry as committed while it is incomplete because the index counts results.
+    // keeps the update counts of committed entries when a later entry fails. It counts statement
+    // results, not entries, so it could keep the count of an entry that has not finished.
     // If the query alone reaches MAX_BUFFERED_RECV_BYTES, check each statement so a Sync
     // can drain responses before the rest of the query is sent (issues #194 and #195).
     boolean checkPerSubStatement = subqueries != null

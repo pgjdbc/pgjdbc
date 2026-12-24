@@ -92,9 +92,8 @@ class MultiStatementBatchEntryTest extends BaseTest4 {
   }
 
   /**
-   * The SQL of a {@code PreparedStatement} is split into a {@code CompositeQuery} in every mode. In
-   * 42.7.13 through 42.7.15, the executor cast the entry to {@code SimpleQuery} before sending
-   * it, causing {@code ClassCastException} (issue #4349).
+   * The SQL of a {@code PreparedStatement} is split into a {@code CompositeQuery} in every mode, so
+   * {@code executeBatch()} must not cast a batch entry to {@code SimpleQuery} (issue #4349).
    */
   @Test
   void preparedEntryWithReturningRunsBothStatements() throws SQLException {
@@ -170,9 +169,12 @@ class MultiStatementBatchEntryTest extends BaseTest4 {
 
   /**
    * A batch whose first entry returns more results than the batch has entries reports a failure of
-   * a later entry as {@code BatchUpdateException} and leaves the connection usable. The first
-   * entry advances the result index past the count array, so all slots report
-   * {@code EXECUTE_FAILED}, including the one for the entry that ran.
+   * a later entry as {@code BatchUpdateException} and leaves the connection usable. Every slot
+   * reports {@code EXECUTE_FAILED}, for a reason that depends on the mode. In {@code simple} and
+   * {@code extendedForPrepared}, the first and third entries run and commit, but the four results
+   * of the first exceed the three slots, so the driver records neither entry as successful. The
+   * other modes send one Sync after the batch, so the failure rolls back the first entry and the
+   * server skips the third.
    */
   @Test
   void batchFailingAfterAnEntryOfSeveralSelectsLeavesTheConnectionUsable() throws SQLException {
