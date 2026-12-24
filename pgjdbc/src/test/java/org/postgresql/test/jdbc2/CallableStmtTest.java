@@ -10,10 +10,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import org.postgresql.test.TestUtil;
+import org.postgresql.util.PSQLState;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -281,6 +283,33 @@ public class CallableStmtTest extends BaseTest4 {
       fail("Bad statement (" + sql + ") was not caught.");
 
     } catch (SQLException e) {
+    }
+  }
+
+  @Test
+  public void testBatchWithOutParameterIsRejected() throws SQLException {
+    // Run the batch in a transaction as well: the failure must not leave it aborted
+    for (boolean autoCommit : new boolean[]{true, false}) {
+      con.setAutoCommit(autoCommit);
+      try (CallableStatement call = con.prepareCall("{ ? = call abs(?) }")) {
+        call.registerOutParameter(1, Types.INTEGER);
+        call.setInt(2, -1);
+        call.addBatch();
+        call.setInt(2, -2);
+        call.addBatch();
+        SQLException e = assertThrows(SQLException.class, call::executeBatch);
+        assertEquals(PSQLState.INVALID_PARAMETER_VALUE.getState(), e.getSQLState());
+
+        assertFalse(con.isClosed(), "the connection should stay open");
+        // The statement can still be used without a batch
+        call.setInt(2, -3);
+        call.execute();
+        assertEquals(3, call.getInt(1));
+      }
+      try (Statement st = con.createStatement(); ResultSet rs = st.executeQuery("select 42")) {
+        assertTrue(rs.next());
+        assertEquals(42, rs.getInt(1));
+      }
     }
   }
 

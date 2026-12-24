@@ -425,6 +425,16 @@ class SimpleParameterList implements V3ParameterList {
   }
 
   @Override
+  public void checkBatchOutParameters() throws SQLException {
+    for (int i = 0; i < paramTypes.length; i++) {
+      if (direction(i) == OUT && paramValues[i] == null) {
+        throw new PSQLException(GT.tr("A batch cannot have OUT parameters."),
+            PSQLState.INVALID_PARAMETER_VALUE);
+      }
+    }
+  }
+
+  @Override
   public void convertFunctionOutParameters() {
     for (int i = 0; i < paramTypes.length; i++) {
       if (direction(i) == OUT) {

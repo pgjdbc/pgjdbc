@@ -709,7 +709,9 @@ public class QueryExecutorImpl extends QueryExecutorBase {
       if (!describeOnly) {
         for (ParameterList parameterList : parameterLists) {
           if (parameterList != null) {
-            ((V3ParameterList) parameterList).checkAllParametersSet();
+            V3ParameterList v3ParameterList = (V3ParameterList) parameterList;
+            v3ParameterList.checkAllParametersSet();
+            v3ParameterList.checkBatchOutParameters();
           }
         }
       }
