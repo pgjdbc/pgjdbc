@@ -121,6 +121,34 @@ class MultiStatementBatchEntryTest extends BaseTest4 {
     }
   }
 
+  @Test
+  void twoPreparedEntriesWithReturningFailAfterRunningAllStatements() throws SQLException {
+    con.setAutoCommit(true);
+    try (PreparedStatement ps = con.prepareStatement(
+        "INSERT INTO multistatement VALUES (?, 0);"
+            + " INSERT INTO multistatement VALUES (?, 0) RETURNING pk")) {
+      ps.setInt(1, 2);
+      ps.setInt(2, 3);
+      ps.addBatch();
+      ps.setInt(1, 4);
+      ps.setInt(2, 5);
+      ps.addBatch();
+      BatchUpdateException e = assertThrows(BatchUpdateException.class, ps::executeBatch);
+      int[] expectedCounts = preferQueryMode == PreferQueryMode.SIMPLE
+          ? new int[]{1, 0}
+          : new int[]{Statement.EXECUTE_FAILED, Statement.EXECUTE_FAILED};
+      assertAll(
+          () -> assertEquals(PSQLState.TOO_MANY_RESULTS.getState(), e.getSQLState(), "SQLState"),
+          () -> assertArrayEquals(expectedCounts, e.getUpdateCounts(),
+              "getUpdateCounts(); 42.7.12 returns the same, where JDBC asks for one count per"
+                  + " entry; PR #4352 proposes that"),
+          () -> assertEquals("1,2,3,4,5",
+              TestUtil.queryForString(con,
+                  "SELECT array_to_string(array_agg(pk ORDER BY pk), ',') FROM multistatement"),
+              "pk values after the batch"));
+    }
+  }
+
   /**
    * Each statement binds its own parameter, as in issue #4349. The second update appends its
    * parameter as a decimal digit, so 12 shows that the two values arrived in order.
