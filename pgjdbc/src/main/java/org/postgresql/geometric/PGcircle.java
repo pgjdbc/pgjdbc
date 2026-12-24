@@ -83,8 +83,11 @@ public class PGcircle extends PGobject implements Serializable, Cloneable {
     }
 
     try {
-      center = new PGpoint(t.getToken(0));
-      radius = Double.parseDouble(t.getToken(1));
+      // Parse both parts before the update, so a failure keeps the previous value
+      PGpoint center = new PGpoint(t.getToken(0));
+      double radius = Double.parseDouble(t.getToken(1));
+      this.center = center;
+      this.radius = radius;
     } catch (NumberFormatException e) {
       throw new PSQLException(GT.tr("Conversion to type {0} failed: {1}.", type, s),
           PSQLState.DATA_TYPE_MISMATCH, e);

@@ -84,12 +84,16 @@ public class PGbox extends PGobject implements PGBinaryObject, Serializable, Clo
           PSQLState.DATA_TYPE_MISMATCH);
     }
 
+    // Parse both points before the update, so a failure keeps the previous value
+    PGpoint p1 = new PGpoint(t.getToken(0));
+    PGpoint p2 = new PGpoint(t.getToken(1));
+
     PGpoint[] point = this.point;
     if (point == null) {
       this.point = point = new PGpoint[2];
     }
-    point[0] = new PGpoint(t.getToken(0));
-    point[1] = new PGpoint(t.getToken(1));
+    point[0] = p1;
+    point[1] = p2;
   }
 
   /**

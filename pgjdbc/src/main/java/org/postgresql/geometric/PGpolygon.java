@@ -61,13 +61,12 @@ public class PGpolygon extends PGobject implements Serializable, Cloneable {
     }
     PGtokenizer t = new PGtokenizer(PGtokenizer.removePara(s), ',');
     int npoints = t.getSize();
-    PGpoint[] points = this.points;
-    if (points == null || points.length != npoints) {
-      this.points = points = new PGpoint[npoints];
-    }
+    // Parse all points before the update, so a failure keeps the previous value
+    PGpoint[] points = new PGpoint[npoints];
     for (int p = 0; p < npoints; p++) {
       points[p] = new PGpoint(t.getToken(p));
     }
+    this.points = points;
   }
 
   /**

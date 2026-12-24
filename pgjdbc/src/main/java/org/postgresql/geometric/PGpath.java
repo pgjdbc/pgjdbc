@@ -68,6 +68,7 @@ public class PGpath extends PGobject implements Serializable, Cloneable {
       return;
     }
     // First test to see if were open
+    boolean open;
     if (s.startsWith("[") && s.endsWith("]")) {
       open = true;
       s = PGtokenizer.removeBox(s);
@@ -82,10 +83,12 @@ public class PGpath extends PGobject implements Serializable, Cloneable {
     PGtokenizer t = new PGtokenizer(s, ',');
     int npoints = t.getSize();
     PGpoint[] points = new PGpoint[npoints];
-    this.points = points;
     for (int p = 0; p < npoints; p++) {
       points[p] = new PGpoint(t.getToken(p));
     }
+    // Update only after all points are parsed, so a failure keeps the previous value
+    this.open = open;
+    this.points = points;
   }
 
   /**
