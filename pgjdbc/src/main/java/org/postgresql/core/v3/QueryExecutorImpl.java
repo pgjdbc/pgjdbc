@@ -734,7 +734,18 @@ public class QueryExecutorImpl extends QueryExecutorBase {
             parameters = SimpleQuery.NO_PARAMETERS;
           }
 
-          sendQuery(query, parameters, maxRows, fetchSize, flags, handler, batchHandler, adaptiveFetch);
+          int entryFlags = flags;
+          if (i > 0 && query == queries[i - 1] && (flags & QUERY_NO_RESULTS) != 0
+              && (flags & QUERY_EXECUTE_AS_SIMPLE) == 0
+              && query.getSqlCommand().getType() == SqlCommandType.UPDATE
+              && query.getSqlCommand().isReturningKeywordPresent()) {
+            // Discarding RETURNING rows suspends the portal after one row. Parse again
+            // to advance the command counter without ending the batch transaction.
+            query = new SimpleQuery(query);
+            entryFlags |= QUERY_ONESHOT;
+          }
+          sendQuery(query, parameters, maxRows, fetchSize, entryFlags, handler, batchHandler,
+              adaptiveFetch);
 
           if (handler.getException() != null) {
             break;
