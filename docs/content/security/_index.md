@@ -58,11 +58,13 @@ When an application sends a value shorter than its declared length, the driver p
 
 The declared length reaches the driver through these calls:
 
-* `PreparedStatement.setObject(int, ByteStreamWriter)` and `CopyIn.writeToCopy(ByteStreamWriter)`, when `ByteStreamWriter.getLength()` is larger than what `writeTo()` writes
+* `PreparedStatement.setObject(int, ByteStreamWriter)`, `CopyIn.writeToCopy(ByteStreamWriter)`, and `LargeObject.write(ByteStreamWriter)`, when `ByteStreamWriter.getLength()` is larger than what `writeTo()` writes
 * `CopyIn.writeToCopy(byte[], int, int)`, `LargeObject.write(byte[], int, int)`, and `Blob.setBytes(long, byte[], int, int)`, when the length runs past the end of the array
 * `PGCopyOutputStream.write(byte[], int, int)`, when the length runs past the end of the array and is larger than the stream's buffer (64 KiB by default)
 
-An application whose declared lengths always match its data is not affected. Releases 42.7.3 and earlier pad with zeros. Values that an affected release stored through one of these calls can already contain this data.
+The declared length can also exceed the data when a `ByteStreamWriter` over a direct or read-only `ByteBuffer` is written more than once. `ByteStreamWriter.of(ByteBuffer...)` and `ByteBufferByteStreamWriter` write the bytes of such a buffer only the first time. This happens when a statement is executed again without setting the parameter again, when batch rows or parameters share a writer or a buffer, or when one writer is passed to `CopyIn.writeToCopy` or `LargeObject.write` twice. It also happens without any reuse in the application: `PreparedStatement.toString()` and `FINEST` logging write the parameter to format it, so the next execution is already a second write, and the driver writes the parameters again when it retries a statement.
+
+An application is not affected if its declared lengths match its data and every `ByteStreamWriter` it passes writes `getLength()` bytes each time `writeTo()` is called. Releases 42.7.3 and earlier pad with zeros. Values that an affected release stored through one of these calls can already contain this data.
 
 #### Patches
 
@@ -70,7 +72,7 @@ Fixed in pgJDBC 42.7.14. The driver pads with zeros.
 
 #### Workarounds
 
-No connection property turns this behavior off. Make the declared length match the data.
+No connection property turns this behavior off. Make the declared length match the data, and do not pass direct or read-only buffers to `ByteStreamWriter.of(ByteBuffer...)` or `ByteBufferByteStreamWriter`: use `setBytes`, a writer over `ByteBuffer.wrap(bytes)`, or your own `ByteStreamWriter` that writes `buffer.duplicate()` in each `writeTo()` call.
 
 Found by [Vladimir Sitnikov](https://github.com/vlsi)
 
