@@ -394,17 +394,24 @@ plan and, since PostgreSQL® 9.3, re-plans the statement when that path changes,
 statement still returns rows from the table the current `search_path` selects. (Releases before 9.3 keep the old plan
 and may read the previously resolved table.)
 
-What pgJDBC adds is a cache optimisation. It watches for `search_path` changes and invalidates its prepared statement
-cache so the next execution re-prepares against the new path: top-level `set search_path...` and `reset` commands on any
-server, and, on PostgreSQL® 18 and later that report `search_path` to the client (`GUC_REPORT`), changes made anywhere,
-including inside pl/pgsql. This avoids the `cached plan must not change result type` error when the new path resolves to
-a table with a different column layout (for example, `SELECT *` over `app_v1.mytable` and `app_v2.mytable` with
-different columns).
+What pgJDBC adds is a cache optimisation. It watches for `search_path` changes and re-prepares a statement whose
+`search_path` differs from the one it was prepared under. On any server it detects top-level `set search_path...`,
+`set schema...`, `reset`, and `discard all` commands, and the end of a transaction or a rollback to a savepoint that
+restores another path, for example a `commit` after `set local search_path...`. On PostgreSQL® 18 and later that report
+`search_path` to the client (`GUC_REPORT`), it detects changes made anywhere, including inside pl/pgsql. This avoids the
+`cached plan must not change result type` error when the new path resolves to a table with a different column layout
+(for example, `SELECT *` over `app_v1.mytable` and `app_v2.mytable` with different columns).
 
 The recommendation is:
 
-1. Avoid changing `search_path` often. Each change pgJDBC detects invalidates the server side prepared statement cache,
-so the affected statements have to be re-prepared.
+1. Avoid running the same statement under different `search_path` values in turn. Each switch that pgJDBC detects makes
+the statement be prepared again. On PostgreSQL® 17 and older, repeating the same `set local search_path...` command in
+every transaction does not: the statements prepared under that path are reused. One exception is
+`preferQueryMode=extendedForPrepared` when the command is sent in one text with other commands: pgJDBC then prepares the
+statements again, so send `set local search_path...` as a separate command. Another is a statement that follows `commit`
+or `rollback` in the same text. On PostgreSQL® 18 and later, repeating the command makes the statement be prepared again
+whenever it changes the path, because the server reports the path at `set local` and again at the end of the
+transaction.
 2. Keep `set search_path` at the top level on PostgreSQL® 17 and older. There pgJDBC detects only top-level commands, so
 a change hidden inside pl/pgsql or a function is invisible to it: it cannot re-prepare against the new path, and reusing
 a cached statement can then fail with `cached plan must not change result type`. PostgreSQL® 18 reports `search_path`

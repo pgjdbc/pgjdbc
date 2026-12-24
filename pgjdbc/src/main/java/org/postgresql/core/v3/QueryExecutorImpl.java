@@ -206,12 +206,24 @@ public class QueryExecutorImpl extends QueryExecutorBase {
 
   private short deallocateEpoch;
 
+  private final SearchPathTracker searchPathTracker = new SearchPathTracker();
+
   /**
-   * Number of leading characters of a {@code SET}/{@code RESET} statement that are scanned for the
-   * {@code search_path} token. Long statements are not scanned in full so the execute path stays
-   * cheap.
+   * The {@code search_path} in effect as {@link #searchPathTracker} identifies it. A statement
+   * prepared under another identifier is prepared again before use.
    */
-  private static final int SEARCH_PATH_SCAN_LIMIT = 1024;
+  private int searchPathId;
+
+  /**
+   * Whether the server reports {@code search_path} through ParameterStatus, as PostgreSQL 18 and
+   * later do. The reports cover every change of the value, so command tags are not examined then.
+   */
+  private boolean searchPathReported;
+
+  /**
+   * Whether an ErrorResponse arrived since the previous ReadyForQuery.
+   */
+  private boolean errorReceived;
 
   /**
    * The longest copy response is 4 (length) + 1 (overall format) + 2 (field count) + 2 per
@@ -232,13 +244,6 @@ public class QueryExecutorImpl extends QueryExecutorBase {
    * then table OID, column position, type OID, type length, type modifier and format code.
    */
   private static final int MIN_FIELD_DESCRIPTION_LENGTH = 1 + 4 + 2 + 4 + 2 + 4 + 2;
-
-  /**
-   * This caches the latest observed {@code set search_path} query so the reset of prepared
-   * statement cache can be skipped if using repeated calls for the same {@code set search_path}
-   * value.
-   */
-  private @Nullable String lastSetSearchPathQuery;
 
   /**
    * The exception that caused the last transaction to fail.
@@ -1747,8 +1752,10 @@ public class QueryExecutorImpl extends QueryExecutorBase {
    * and force a sync +flush and process results if we think it might be getting too full.
    *
    * See the comments above MAX_BUFFERED_RECV_BYTES's declaration for details.
+   *
+   * Returns whether it sent a Sync and processed the pending results.
    */
-  private void flushIfDeadlockRisk(SimpleQuery query,
+  private boolean flushIfDeadlockRisk(SimpleQuery query,
       ResultHandler resultHandler,
       @Nullable BatchResultHandler batchHandler,
       final int flags) throws IOException {
@@ -1757,6 +1764,7 @@ public class QueryExecutorImpl extends QueryExecutorBase {
     int estimatedReceiveBufferBytesTotal = estimatedReceiveBufferBytes + resultBytes;
     if (estimatedReceiveBufferBytesTotal < MAX_BUFFERED_RECV_BYTES) {
       estimatedReceiveBufferBytes = estimatedReceiveBufferBytesTotal;
+      return false;
     } else {
       LOGGER.log(Level.FINEST, "Forcing Sync, receive buffer full or batching disallowed");
       sendSync();
@@ -1767,6 +1775,37 @@ public class QueryExecutorImpl extends QueryExecutorBase {
       if (batchHandler != null) {
         batchHandler.secureProgress();
       }
+      return true;
+    }
+  }
+
+  /**
+   * Identifies the {@code search_path} for the subqueries after this one in the same text. The
+   * driver sends them before it reads the result of this one, so {@link #searchPathId} does not
+   * include its effect yet.
+   *
+   * @param pathId identifier of the path for this subquery
+   * @return identifier of the path for the next subquery
+   */
+  private int searchPathIdAfter(SimpleQuery query, int pathId) {
+    if (searchPathReported || pathId == SearchPathTracker.UNKNOWN_PATH) {
+      return pathId;
+    }
+    switch (query.getSearchPathEffect()) {
+      case END_TRANSACTION:
+      case ROLLBACK_TO_SAVEPOINT:
+        // The path after the command depends on what the transaction changed. A changed pathId means
+        // that this text sets the path, and how much of it the command undoes depends on whether a
+        // Sync was sent in between.
+        return searchPathTracker.isChangePending() || pathId != searchPathId
+            ? SearchPathTracker.UNKNOWN_PATH : pathId;
+      case SET:
+      case SET_LOCAL:
+        return SearchPathTracker.idAfterParameterSet(searchPathId);
+      case SET_UNKNOWN:
+        return SearchPathTracker.UNKNOWN_PATH;
+      default:
+        return pathId;
     }
   }
 
@@ -1790,12 +1829,17 @@ public class QueryExecutorImpl extends QueryExecutorBase {
             flags);
       }
     } else {
+      boolean describeOnly = (flags & QueryExecutor.QUERY_DESCRIBE_ONLY) != 0;
+      int pathId = searchPathId;
       for (int i = 0; i < subqueries.length; i++) {
         final SimpleQuery subquery = (SimpleQuery) subqueries[i];
         if (i == 0) {
           estimatedReceiveBufferBytes += estimateQueryResponseBytes(subquery, flags);
         } else {
-          flushIfDeadlockRisk(subquery, resultHandler, batchHandler, flags);
+          if (flushIfDeadlockRisk(subquery, resultHandler, batchHandler, flags)) {
+            // The results of the previous subqueries are processed
+            pathId = searchPathId;
+          }
           // If we saw errors, don't send anything more.
           if (resultHandler.getException() != null) {
             break;
@@ -1815,7 +1859,10 @@ public class QueryExecutorImpl extends QueryExecutorBase {
         if (fetchSize != 0) {
           adaptiveFetchCache.addNewQuery(adaptiveFetch, subquery);
         }
-        sendOneQuery((SimpleQuery) subquery, subparam, maxRows, fetchSize, flags);
+        sendOneQuery((SimpleQuery) subquery, subparam, maxRows, fetchSize, flags, pathId);
+        if (!describeOnly) {
+          pathId = searchPathIdAfter(subquery, pathId);
+        }
       }
     }
   }
@@ -1835,11 +1882,12 @@ public class QueryExecutorImpl extends QueryExecutorBase {
     pendingDescribePortalQueue.add(sync);
   }
 
-  private void sendParse(SimpleQuery query, SimpleParameterList params, boolean oneShot)
+  private void sendParse(SimpleQuery query, SimpleParameterList params, boolean oneShot,
+      int searchPathId)
       throws IOException {
     // Already parsed, or we have a Parse pending and the types are right?
     int[] typeOIDs = params.getTypeOIDs();
-    if (query.isPreparedFor(typeOIDs, deallocateEpoch)) {
+    if (query.isPreparedFor(typeOIDs, deallocateEpoch, searchPathId)) {
       return;
     }
 
@@ -1863,7 +1911,7 @@ public class QueryExecutorImpl extends QueryExecutorBase {
       // NB: Must clone the OID array, as it's a direct reference to
       // the SimpleParameterList's internal array that might be modified
       // under us.
-      query.setStatementName(statementName, deallocateEpoch);
+      query.setStatementName(statementName, deallocateEpoch, searchPathId);
       query.setPrepareTypes(typeOIDs);
       registerParsedQuery(query, statementName);
     }
@@ -2207,6 +2255,16 @@ public class QueryExecutorImpl extends QueryExecutorBase {
    */
   private void sendOneQuery(SimpleQuery query, SimpleParameterList params, int maxRows,
       int fetchSize, int flags) throws IOException {
+    sendOneQuery(query, params, maxRows, fetchSize, flags, searchPathId);
+  }
+
+  /**
+   * Sends one statement.
+   *
+   * @param searchPathId identifier of the {@code search_path} under which the server parses it
+   */
+  private void sendOneQuery(SimpleQuery query, SimpleParameterList params, int maxRows,
+      int fetchSize, int flags, int searchPathId) throws IOException {
     boolean asSimple = (flags & QueryExecutor.QUERY_EXECUTE_AS_SIMPLE) != 0;
     if (asSimple) {
       assert (flags & QueryExecutor.QUERY_DESCRIBE_ONLY) == 0
@@ -2241,7 +2299,7 @@ public class QueryExecutorImpl extends QueryExecutorBase {
 
     // STATE: Send Parse message (or skip if already parsed)
     // NEXT: Server will respond with ParseComplete (or skip if cached)
-    sendParse(query, params, oneShot);
+    sendParse(query, params, oneShot, searchPathId);
 
     boolean queryHasUnknown = query.hasUnresolvedTypes();
     boolean paramsHasUnknown = params.hasUnresolvedTypes();
@@ -2635,32 +2693,15 @@ public class QueryExecutorImpl extends QueryExecutorBase {
           }
           pgStream.clearMaxRowSizeBytes();
 
-          // A successful SET/RESET that changes the session search_path makes any server-side
-          // prepared plan or catalog-name resolution cached under the previous path potentially
-          // stale, so bump the epoch to force a rebuild. The command tag is always upper-case
-          // ("SET"/"RESET"), but the user-supplied SQL may use any case, so the search_path token
-          // is matched case-insensitively.
-          // PostgreSQL 18+ reports search_path via ParameterStatus (GUC_REPORT), which
-          // receiveParameterStatus turns into a value-based invalidation covering SET, RESET,
-          // RESET ALL and changes the driver cannot see in the command tag (e.g. a SET inside
-          // PL/pgSQL). Once the server has reported search_path (it is then in the parameter status
-          // map) this scan is redundant, so skip it.
-          if ((status.startsWith("SET") || status.startsWith("RESET"))
-              && getParameterStatus("search_path") == null) {
-            String nativeSql = currentQuery.getNativeQuery().nativeSql;
-            // Scan only the first SEARCH_PATH_SCAN_LIMIT characters to avoid a big overhead for
-            // long queries.
-            boolean changesSearchPath =
-                containsIgnoreCase(nativeSql, "search_path", SEARCH_PATH_SCAN_LIMIT)
-                    // "RESET ALL" reverts every parameter, search_path included.
-                    || (status.startsWith("RESET")
-                        && containsIgnoreCase(nativeSql, "all", SEARCH_PATH_SCAN_LIMIT));
-            if (changesSearchPath
-                && !nativeSql.equals(lastSetSearchPathQuery)) {
-              // Search path was changed, invalidate prepared statement cache
-              lastSetSearchPathQuery = nativeSql;
-              deallocateEpoch++;
+          if (!searchPathReported) {
+            if (currentQuery == autoSaveQuery) {
+              searchPathTracker.autosaveCreated();
+            } else if (currentQuery == restoreToAutoSave) {
+              searchPathTracker.autosaveRestored();
+            } else {
+              searchPathTracker.commandCompleted(status, currentQuery);
             }
+            updateSearchPathId();
           }
 
           if (!executeData.asSimple) {
@@ -2917,27 +2958,6 @@ public class QueryExecutorImpl extends QueryExecutorBase {
   }
 
   /**
-   * Tells whether {@code needle} occurs in {@code sql} using ASCII case-insensitive matching,
-   * starting at any offset in {@code [0, scanLimit]}. The scan is bounded so long statements are not
-   * scanned in full, and it avoids allocating a lower-cased copy of the statement on the execute
-   * path.
-   *
-   * @param sql the statement text to scan
-   * @param needle the lower-case token to look for
-   * @param scanLimit the highest start offset that is examined
-   * @return {@code true} if the token is found within the scanned range
-   */
-  private static boolean containsIgnoreCase(String sql, String needle, int scanLimit) {
-    int last = Math.min(scanLimit, sql.length() - needle.length());
-    for (int i = 0; i <= last; i++) {
-      if (sql.regionMatches(true, i, needle, 0, needle.length())) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /**
    * Ignore the response message by reading the message length and skipping over those bytes in the
    * communication stream.
    */
@@ -3105,6 +3125,7 @@ public class QueryExecutorImpl extends QueryExecutorBase {
       LOGGER.log(Level.FINEST, " <=BE ErrorMessage({0})", errorMsg.toString());
     }
 
+    errorReceived = true;
     PSQLException error = new PSQLException(errorMsg, this.logServerErrorDetail);
     if (transactionFailCause == null) {
       transactionFailCause = error;
@@ -3156,6 +3177,18 @@ public class QueryExecutorImpl extends QueryExecutorBase {
     handler.handleCommandStatus(status, count, oid);
   }
 
+  /**
+   * Takes the current identifier from {@link #searchPathTracker}. Every change of
+   * {@code search_path} that the driver notices goes through this method, the end of a transaction
+   * included, so state that depends on the path is invalidated inside the {@code if}.
+   */
+  private void updateSearchPathId() {
+    int id = searchPathTracker.getCurrentId();
+    if (searchPathId != id) {
+      searchPathId = id;
+    }
+  }
+
   private void receiveRFQ() throws IOException {
     pgStream.receiveMessageLength("ReadyForQuery", 5, 5);
 
@@ -3169,6 +3202,8 @@ public class QueryExecutorImpl extends QueryExecutorBase {
       case 'I':
         transactionFailCause = null;
         setTransactionState(TransactionState.IDLE);
+        searchPathTracker.transactionIdle(errorReceived);
+        updateSearchPathId();
         break;
       case 'T':
         transactionFailCause = null;
@@ -3181,6 +3216,7 @@ public class QueryExecutorImpl extends QueryExecutorBase {
         throw pgStream.protocolViolation(
             "unexpected transaction state in ReadyForQuery message: " + (int) tStatus);
     }
+    errorReceived = false;
   }
 
   @Override
@@ -3281,12 +3317,14 @@ public class QueryExecutorImpl extends QueryExecutorBase {
       // statement cache only when the value actually changes -- compared against the previously
       // reported value, which is still in the parameter status map until onParameterStatus updates
       // it below -- so the next execution re-prepares against the new path. The first report just
-      // records the baseline; from then on the SET/RESET command-tag scan in processResults is
-      // skipped in favour of this report.
+      // records the baseline; from then on processResults does not examine command tags for
+      // search_path.
       String previousSearchPath = getParameterStatus(name);
       if (previousSearchPath != null && !previousSearchPath.equals(value)) {
-        deallocateEpoch++;
+        searchPathTracker.pathReported();
+        updateSearchPathId();
       }
+      searchPathReported = true;
     }
 
     // Update client-visible parameter status map for getParameterStatuses()
