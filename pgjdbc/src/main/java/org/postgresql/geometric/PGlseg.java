@@ -77,7 +77,7 @@ public class PGlseg extends PGobject implements Serializable, Cloneable {
           PSQLState.DATA_TYPE_MISMATCH);
     }
 
-    // Parse both points before the update, so a failure keeps the previous value
+    // Parse both points first, so that a failure leaves the fields unchanged
     PGpoint p1 = new PGpoint(t.getToken(0));
     PGpoint p2 = new PGpoint(t.getToken(1));
 

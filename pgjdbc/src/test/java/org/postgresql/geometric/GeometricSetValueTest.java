@@ -7,10 +7,12 @@ package org.postgresql.geometric;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.postgresql.util.PGobject;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -49,5 +51,16 @@ class GeometricSetValueTest {
     assertAll(
         () -> assertEquals(before, object.getValue(), "getValue() after a failed setValue"),
         () -> assertEquals(copy, object, "the object after a failed setValue"));
+  }
+
+  @Test
+  void polygonKeepsItsArrayWhenTheNumberOfPointsIsTheSame() throws SQLException {
+    PGpolygon polygon = new PGpolygon("((1,2),(3,4))");
+    PGpoint[] points = polygon.points;
+
+    polygon.setValue("((5,6),(7,8))");
+
+    assertSame(points, polygon.points, "the points array after setValue");
+    assertEquals("((5.0,6.0),(7.0,8.0))", polygon.getValue(), "getValue() after setValue");
   }
 }

@@ -86,7 +86,7 @@ public class PGpath extends PGobject implements Serializable, Cloneable {
     for (int p = 0; p < npoints; p++) {
       points[p] = new PGpoint(t.getToken(p));
     }
-    // Update only after all points are parsed, so a failure keeps the previous value
+    // Set the fields only after all points are parsed, so that a failure leaves them unchanged
     this.open = open;
     this.points = points;
   }
