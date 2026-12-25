@@ -9,7 +9,6 @@ import org.postgresql.util.ByteConverter;
 import org.postgresql.util.GT;
 import org.postgresql.util.PGBinaryObject;
 import org.postgresql.util.PGobject;
-import org.postgresql.util.PGtokenizer;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
 
@@ -71,9 +70,8 @@ public class PGpoint extends PGobject implements PGBinaryObject, Serializable, C
   }
 
   /**
-   * @param s Definition of this point in PostgreSQL's syntax
-   * @throws SQLException on conversion failure; the point keeps its previous
-   *     value
+   * @param s Definition of this point in PostgreSQL's syntax: {@code (x,y)} or {@code x,y}
+   * @throws SQLException if the server would refuse the text; the point keeps its previous value
    */
   @Override
   public void setValue(@Nullable String s) throws SQLException {
@@ -84,22 +82,17 @@ public class PGpoint extends PGobject implements PGBinaryObject, Serializable, C
     // setValue can be called on a point that already holds a value, so the
     // fields may change only once the whole string has parsed: a failed
     // conversion must leave the point as it was.
-    PGtokenizer t = new PGtokenizer(PGtokenizer.removePara(s), ',');
-    if (t.getSize() != 2) {
-      throw new PSQLException(GT.tr("Conversion to type {0} failed: {1}.", type, s),
-          PSQLState.DATA_TYPE_MISMATCH);
-    }
-    double x;
-    double y;
+    PGpoint point;
     try {
-      x = Double.parseDouble(t.getToken(0));
-      y = Double.parseDouble(t.getToken(1));
-    } catch (NumberFormatException e) {
+      GeometricInput input = new GeometricInput(s);
+      point = input.point();
+      input.expectEnd();
+    } catch (IllegalArgumentException e) {
       throw new PSQLException(GT.tr("Conversion to type {0} failed: {1}.", type, s),
           PSQLState.DATA_TYPE_MISMATCH, e);
     }
-    this.x = x;
-    this.y = y;
+    x = point.x;
+    y = point.y;
     isNull = false;
   }
 

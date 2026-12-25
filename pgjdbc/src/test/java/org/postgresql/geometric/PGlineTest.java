@@ -14,6 +14,9 @@ import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Checks that a line built from two points gets the coefficients PostgreSQL gives it, for
@@ -150,5 +153,34 @@ class PGlineTest {
     line.setValue(null);
     line.setValue("{2.0,-1.0,1.0}");
     assertEquals("{2.0,-1.0,1.0}", line.getValue());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"{1,2,3", "{1,2,3}x", "{1d,2,3}", "{1e400,1,1}", "{0,0,5}", "{0,0,0}",
+      "{1e-7,1e-7,1}", "[(1,2),(3,4]", "(1,2),(3,4]", "[(1,2),(3,4)]]", "[(1,1),(1,1.0000001)]",
+      "[(nan,1),(nan,1)]", "[(inf,1),(inf,1)]"})
+  void textTheServerRefusesIsRejected(String text) {
+    PSQLException e = assertThrows(PSQLException.class, () -> new PGline(text));
+    assertEquals(PSQLState.DATA_TYPE_MISMATCH.getState(), e.getSQLState());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"[(1,2), (3,4)]", " [ ( 1 , 2 ) , ( 3 , 4 ) ] ", "(1,2),(3,4)",
+      "((1,2),(3,4))", "1,2,3,4", "[1,2,3,4]", "(1,2,3,4)", "(1,2)(3,4)", "[(1,2),(3,4),]",
+      "[(1,2),(3,4))"})
+  void everyFormOfTwoPointsTheServerAcceptsGivesTheSameLine(String text) throws Exception {
+    assertEquals("{1.0,-1.0,1.0}", new PGline(text).getValue());
+  }
+
+  @ParameterizedTest
+  @CsvSource(delimiter = '|', value = {
+      "' {1,2,3}'     | {1.0,2.0,3.0}",
+      "'{ 1 , 2 , 3 } ' | {1.0,2.0,3.0}",
+      "{inf,1,1}      | {Infinity,1.0,1.0}",
+      "{nan,nan,1}    | {NaN,NaN,1.0}",
+      "{2e-6,0,1}     | {2.0E-6,0.0,1.0}",
+  })
+  void coefficientsTheServerAcceptsAreRead(String text, String value) throws Exception {
+    assertEquals(value, new PGline(text).getValue());
   }
 }
