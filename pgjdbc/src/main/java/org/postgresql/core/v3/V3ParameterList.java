@@ -28,7 +28,8 @@ interface V3ParameterList extends ParameterList {
 
   /**
    * Ensure that every OUT parameter in this list has a value to send. Only
-   * {@link #convertFunctionOutParameters()} gives it one, and a batch does not call that method.
+   * {@link #convertFunctionOutParameters()} gives an OUT parameter a value, and the batch path does
+   * not call it.
    *
    * @throws SQLException if an OUT parameter has no value.
    */

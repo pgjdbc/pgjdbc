@@ -314,6 +314,23 @@ public class CallableStmtTest extends BaseTest4 {
   }
 
   @Test
+  public void testBatchWithOutParameterAfterExecuteIsAccepted() throws SQLException {
+    try (CallableStatement call = con.prepareCall("{ ? = call abs(?) }")) {
+      call.registerOutParameter(1, Types.INTEGER);
+      call.setInt(2, -1);
+      call.execute();
+      assertEquals(1, call.getInt(1));
+
+      // execute() gave the OUT parameter a value to send, so the batch check passes
+      call.setInt(2, -2);
+      call.addBatch();
+      call.setInt(2, -3);
+      call.addBatch();
+      assertEquals(2, call.executeBatch().length, "the number of batch results");
+    }
+  }
+
+  @Test
   public void testBatchCall() throws SQLException {
     CallableStatement call = con.prepareCall("{ call " + pkgName + "insertInt(?) }");
     call.setInt(1, 1);
