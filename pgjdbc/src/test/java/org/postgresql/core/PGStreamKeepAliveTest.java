@@ -94,7 +94,7 @@ public class PGStreamKeepAliveTest {
           "the JDK or the operating system does not support " + optionOracle);
       optionOracle.setValue(pgStream.getSocket(), 81);
 
-      try (PGStream newStream = new PGStream(pgStream, 10)) {
+      try (PGStream newStream = new PGStream(pgStream, 0)) {
         assertEquals(80, optionOracle.getValue(newStream.getSocket()));
       }
     }
@@ -113,7 +113,7 @@ public class PGStreamKeepAliveTest {
       int defaultValue = optionOracle.getValue(defaultSocket);
       optionOracle.setValue(pgStream.getSocket(), defaultValue + 1);
 
-      try (PGStream newStream = new PGStream(pgStream, 10)) {
+      try (PGStream newStream = new PGStream(pgStream, 0)) {
         assertEquals(defaultValue, optionOracle.getValue(newStream.getSocket()));
       }
     }
@@ -125,7 +125,7 @@ public class PGStreamKeepAliveTest {
     PGProperty.TCP_KEEP_ALIVE.set(properties, true);
 
     try (PGStream pgStream = openStream(properties);
-         PGStream newStream = new PGStream(pgStream, 10)) {
+         PGStream newStream = new PGStream(pgStream, 0)) {
       assertTrue(newStream.getSocket().getKeepAlive());
     }
   }
