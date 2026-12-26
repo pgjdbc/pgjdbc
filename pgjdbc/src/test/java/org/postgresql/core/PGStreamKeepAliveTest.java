@@ -145,6 +145,20 @@ public class PGStreamKeepAliveTest {
   }
 
   @Test
+  void aCopyKeepsTheKeepAliveSwitchedOnThroughTheSocket() throws Exception {
+    Properties properties = new Properties();
+    PGProperty.TCP_KEEP_ALIVE.set(properties, false);
+
+    try (PGStream pgStream = openStream(properties)) {
+      pgStream.getSocket().setKeepAlive(true);
+
+      try (PGStream newStream = new PGStream(pgStream, 0)) {
+        assertTrue(newStream.getSocket().getKeepAlive());
+      }
+    }
+  }
+
+  @Test
   void aCopyOfAStreamWithoutSettingsKeepsTheKeepAliveOfItsSocket() throws Exception {
     HostSpec hostSpec = new HostSpec(InetAddress.getLoopbackAddress().getHostAddress(),
         serverSocket.getLocalPort());

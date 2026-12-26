@@ -230,7 +230,7 @@ public class PGStream implements Closeable, Flushable {
     int sendBufferSize = 1024;
     int receiveBufferSize = 1024;
     int soTimeout = 0;
-    boolean keepAlive = false;
+    @Nullable Boolean keepAlive = null;
     boolean tcpNoDelay = true;
 
     /*
@@ -261,9 +261,8 @@ public class PGStream implements Closeable, Flushable {
     socket.setReceiveBufferSize(receiveBufferSize);
     socket.setSendBufferSize(sendBufferSize);
     setNetworkTimeout(soTimeout);
-    if (tcpKeepSettings == TcpKeepSettings.NONE) {
-      // Otherwise createSocket applied the configured value. The one read from the old socket is
-      // false when that socket is already closed.
+    if (keepAlive != null) {
+      // Null when the old socket is already closed: the value createSocket applied stays
       socket.setKeepAlive(keepAlive);
     }
     socket.setTcpNoDelay(tcpNoDelay);
