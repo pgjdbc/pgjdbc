@@ -259,6 +259,23 @@ public interface QueryExecutor extends TypeTransferModeRegistry {
 
   CachedQuery borrowCallableQuery(String sql) throws SQLException;
 
+  /**
+   * Borrows the form of a callable query for a call that registers two or more OUT parameters.
+   *
+   * <p>Both forms are parsed for the same {@code standard_conforming_strings}, even if the setting
+   * has changed since {@code callableQuery} was borrowed, so they have the same placeholders and
+   * accept the same {@link ParameterList}.</p>
+   *
+   * @param callableQuery a query from {@link #borrowCallableQuery(String)}
+   * @return the cached query, to be returned with {@link #releaseQuery(CachedQuery)}
+   * @throws SQLException if the call is malformed
+   * @see Parser#modifyJdbcCall(String, boolean, int, EscapeSyntaxCallMode, boolean)
+   */
+  default CachedQuery borrowMultipleOutParameterQuery(CachedQuery callableQuery)
+      throws SQLException {
+    return borrowQueryByKey(((CallableQueryKey) callableQuery.key).withMultipleOutParameters());
+  }
+
   CachedQuery borrowReturningQuery(String sql, String @Nullable [] columnNames) throws SQLException;
 
   void releaseQuery(CachedQuery cachedQuery);

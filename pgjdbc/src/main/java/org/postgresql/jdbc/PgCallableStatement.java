@@ -8,6 +8,7 @@ package org.postgresql.jdbc;
 import static org.postgresql.util.internal.Nullness.castNonNull;
 
 import org.postgresql.Driver;
+import org.postgresql.core.CachedQuery;
 import org.postgresql.core.ParameterList;
 import org.postgresql.core.Query;
 import org.postgresql.util.GT;
@@ -51,6 +52,9 @@ class PgCallableStatement extends PgPreparedStatement implements CallableStateme
   private boolean returnTypeSet;
   protected @Nullable Object @Nullable [] callResult;
   private int lastIndex;
+  // The form of preparedQuery for two or more OUT parameters, borrowed when the second one is
+  // registered. It stays borrowed until the statement closes, even after clearParameters().
+  private @Nullable CachedQuery multipleOutParameterQuery;
 
   PgCallableStatement(PgConnection connection, String sql, int rsType, int rsConcurrency,
       int rsHoldability) throws SQLException {
@@ -82,6 +86,30 @@ class PgCallableStatement extends PgPreparedStatement implements CallableStateme
   @Override
   public @Nullable Object getObject(String s, @Nullable Map<String, Class<?>> map) throws SQLException {
     return getObjectImpl(s, map);
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>When the statement executes as a {@code select} of the {@code { ? = call ... }} form and two
+   * or more OUT parameters are registered, returns the form that calls the function in
+   * {@code FROM}, so each field of a composite or {@code record} result goes to the next registered
+   * OUT parameter. Otherwise returns {@link #preparedQuery}, which calls the function in the select
+   * list, so such a result is the value of the one OUT parameter.</p>
+   */
+  @Override
+  protected CachedQuery getQueryToExecute() {
+    CachedQuery query = multipleOutParameterQuery;
+    return query == null || preparedParameters.getOutParameterCount() < 2 ? preparedQuery : query;
+  }
+
+  @Override
+  public void closeImpl() throws SQLException {
+    super.closeImpl();
+    CachedQuery query = multipleOutParameterQuery;
+    if (query != null) {
+      ((PgConnection) connection).releaseQuery(query);
+    }
   }
 
   @Override
@@ -232,6 +260,12 @@ class PgCallableStatement extends PgPreparedStatement implements CallableStateme
       testReturn[parameterIndex - 1] = Types.REAL; // changes to streamline later error checking
     }
     returnTypeSet = true;
+
+    if (multipleOutParameterQuery == null && preparedQuery.hasMultipleOutParameterForm
+        && preparedParameters.getOutParameterCount() > 1) {
+      multipleOutParameterQuery =
+          ((PgConnection) connection).borrowMultipleOutParameterQuery(preparedQuery);
+    }
   }
 
   @Override
