@@ -51,6 +51,9 @@ public interface ByteStreamWriter {
    * <p>Should not write more than {@link #getLength()} bytes. If attempted, the provided stream
    * will throw an {@link java.io.IOException}. </p>
    *
+   * <p>The driver can call this method more than once for one parameter, for example when the
+   * statement is executed again, so every call should write the same bytes. </p>
+   *
    * @param target the stream to write the data to
    * @throws IOException if the underlying stream throws or there is some other error.
    */
