@@ -13,6 +13,7 @@ import org.postgresql.util.internal.FileUtils;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
+import java.io.InputStream;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
 import java.security.PrivateKey;
@@ -112,7 +113,9 @@ public class PKCS12KeyManager extends BaseX509KeyManager {
 
       }
 
-      keyStore.load(FileUtils.newBufferedInputStream(keyfile), pwdcb.getPassword());
+      try (InputStream in = FileUtils.newBufferedInputStream(keyfile)) {
+        keyStore.load(in, pwdcb.getPassword());
+      }
       keystoreLoaded = true;
     }
   }
