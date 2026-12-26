@@ -7,7 +7,6 @@ package org.postgresql.geometric;
 
 import org.postgresql.util.GT;
 import org.postgresql.util.PGobject;
-import org.postgresql.util.PGtokenizer;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
 
@@ -37,6 +36,9 @@ public class PGline extends PGobject implements Serializable, Cloneable {
   public double c;
 
   private boolean isNull;
+
+  // The tolerance that PostgreSQL uses for geometric values, EPSILON in geo_decls.h
+  private static final double EPSILON = 1.0E-06;
 
   /**
    * @param a coefficient of x
@@ -136,39 +138,61 @@ public class PGline extends PGobject implements Serializable, Cloneable {
   }
 
   /**
-   * @param s Definition of the line in PostgreSQL's syntax
-   * @throws SQLException on conversion failure
+   * @param s Definition of the line in PostgreSQL's syntax: the coefficients {@code {A,B,C}} of
+   *     {@code Ax + By + C = 0}, or two points of the line, such as {@code [(x1,y1),(x2,y2)]},
+   *     {@code ((x1,y1),(x2,y2))} or {@code x1,y1,x2,y2}
+   * @throws SQLException if the server would refuse the text; the line keeps its previous value
    */
   @Override
   public void setValue(@Nullable String s) throws SQLException {
-    isNull = s == null;
     if (s == null) {
+      isNull = true;
       return;
     }
-    if (s.trim().startsWith("{")) {
-      PGtokenizer t = new PGtokenizer(PGtokenizer.removeCurlyBrace(s), ',');
-      if (t.getSize() != 3) {
-        throw new PSQLException(GT.tr("Conversion to type {0} failed: {1}.", type, s),
-            PSQLState.DATA_TYPE_MISMATCH);
+    // setValue can be called on a line that already holds a value, so the
+    // fields may change only once the whole string has parsed: a failed
+    // conversion must leave the line as it was.
+    try {
+      GeometricInput input = new GeometricInput(s);
+      input.skipSpaces();
+      if (input.consume('{')) {
+        readCoefficients(input);
+      } else {
+        PGpoint[] points = input.twoPoints();
+        if (isSame(points[0].x, points[1].x) && isSame(points[0].y, points[1].y)) {
+          throw new IllegalArgumentException("The two points of a line must be distinct");
+        }
+        setValue(points[0].x, points[0].y, points[1].x, points[1].y);
       }
-      a = Double.parseDouble(t.getToken(0));
-      b = Double.parseDouble(t.getToken(1));
-      c = Double.parseDouble(t.getToken(2));
-    } else if (s.trim().startsWith("[")) {
-      PGtokenizer t = new PGtokenizer(PGtokenizer.removeBox(s), ',');
-      if (t.getSize() != 2) {
-        throw new PSQLException(GT.tr("Conversion to type {0} failed: {1}.", type, s),
-            PSQLState.DATA_TYPE_MISMATCH);
-      }
-      PGpoint point1 = new PGpoint(t.getToken(0));
-      PGpoint point2 = new PGpoint(t.getToken(1));
-      if (point1.x == point2.x && point1.y == point2.y) {
-        throw new PSQLException(
-            GT.tr("Conversion to type {0} failed: {1}.", type, s),
-            PSQLState.DATA_TYPE_MISMATCH);
-      }
-      setValue(point1.x, point1.y, point2.x, point2.y);
+    } catch (IllegalArgumentException e) {
+      throw new PSQLException(GT.tr("Conversion to type {0} failed: {1}.", type, s),
+          PSQLState.DATA_TYPE_MISMATCH, e);
     }
+    isNull = false;
+  }
+
+  // Reads what follows the opening brace of {A,B,C}
+  private void readCoefficients(GeometricInput input) {
+    double a = input.number();
+    input.expect(',');
+    double b = input.number();
+    input.expect(',');
+    double c = input.number();
+    input.expect('}');
+    input.skipSpaces();
+    input.expectEnd();
+    if (Math.abs(a) <= EPSILON && Math.abs(b) <= EPSILON) {
+      throw new IllegalArgumentException("A and B of a line cannot both be zero");
+    }
+    this.a = a;
+    this.b = b;
+    this.c = c;
+  }
+
+  // Compares two coordinates as the server does when it compares points
+  private static boolean isSame(double first, double second) {
+    return first == second || Math.abs(first - second) <= EPSILON
+        || Double.isNaN(first) && Double.isNaN(second);
   }
 
   /**
