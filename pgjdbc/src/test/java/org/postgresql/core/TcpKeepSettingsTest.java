@@ -92,6 +92,7 @@ class TcpKeepSettingsTest {
         + System.getProperty("java.version") + " on " + System.getProperty("os.name");
 
     try (Socket socket = new SocketRefusingOptions()) {
+      assumeEveryProbeOptionIsSupportedBy(socket);
       List<LogRecord> records = applyRecordingLogs(settings, socket);
 
       assertTrue(socket.getKeepAlive());
@@ -115,6 +116,7 @@ class TcpKeepSettingsTest {
         + System.getProperty("java.version") + " on " + System.getProperty("os.name");
 
     try (Socket socket = new SocketRejectingOptions()) {
+      assumeEveryProbeOptionIsSupportedBy(socket);
       List<LogRecord> records = applyRecordingLogs(settings, socket);
 
       assertTrue(socket.getKeepAlive());
@@ -123,6 +125,28 @@ class TcpKeepSettingsTest {
           "Ignoring tcpKeepAliveIdle: " + reason,
           "Ignoring tcpKeepAliveInterval: " + reason), formatMessages(records));
       assertEquals(Arrays.asList(Level.WARNING, Level.WARNING, Level.WARNING), extractLevels(records));
+    }
+  }
+
+  @Test
+  void anUnexpectedFailureToSetAProbeOptionIsNotIgnored() throws Exception {
+    Properties properties = new Properties();
+    PGProperty.TCP_KEEP_ALIVE.set(properties, true);
+    PGProperty.TCP_KEEP_ALIVE_IDLE.set(properties, 600);
+    TcpKeepSettings settings = TcpKeepSettings.read(properties);
+    Logger logger = Logger.getLogger(TcpKeepSettings.class.getName());
+    TestLogHandler log = new TestLogHandler();
+
+    try (Socket socket = new SocketFailingUnexpectedly()) {
+      assumeEveryProbeOptionIsSupportedBy(socket);
+      logger.addHandler(log);
+      IllegalArgumentException e =
+          assertThrows(IllegalArgumentException.class, () -> settings.applyTo(socket));
+
+      assertEquals("Unexpected failure", e.getMessage());
+      assertTrue(log.records.isEmpty());
+    } finally {
+      logger.removeHandler(log);
     }
   }
 
@@ -260,6 +284,13 @@ class TcpKeepSettingsTest {
         probeOption.getName(), "ten"), e.getMessage());
   }
 
+  private static void assumeEveryProbeOptionIsSupportedBy(Socket socket) throws Exception {
+    for (TcpKeepProbeOptionOracle optionOracle : TcpKeepProbeOptionOracle.values()) {
+      assumeTrue(optionOracle.isSupportedBy(socket),
+          "the JDK or the operating system does not support " + optionOracle);
+    }
+  }
+
   private static void assumeTheOperatingSystemRejectsTheLargestValue(
       TcpKeepProbeOptionOracle optionOracle) throws Exception {
     try (Socket socket = new Socket()) {
@@ -335,6 +366,19 @@ class TcpKeepSettingsTest {
     // compile for Java 8
     public <T> Socket setOption(SocketOption<T> name, T value) {
       throw new UnsupportedOperationException("'" + name + "' not supported");
+    }
+  }
+
+  /**
+   * A socket that, from JDK 9 on, supports the platform options but fails to set them with an
+   * exception the driver does not expect.
+   */
+  private static class SocketFailingUnexpectedly extends Socket {
+
+    // Overrides Socket.setOption(SocketOption, Object), which test sources cannot see since they
+    // compile for Java 8
+    public <T> Socket setOption(SocketOption<T> name, T value) {
+      throw new IllegalArgumentException("Unexpected failure");
     }
   }
 }
