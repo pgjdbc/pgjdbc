@@ -60,17 +60,6 @@ class ExtendedSocketOptionAccessorImplTest {
 
   @ParameterizedTest
   @EnumSource(TcpKeepProbeOptionOracle.class)
-  void theFoundOptionReadsItsOwnSocketOption(TcpKeepProbeOptionOracle optionOracle) throws Exception {
-    assumeTrue(optionOracle.isSupportedBy(socket),
-        "the JDK or the operating system does not support " + optionOracle);
-
-    optionOracle.setValue(socket, 80);
-
-    assertEquals(80, requireNonNull(findOption(optionOracle, socket)).getValue());
-  }
-
-  @ParameterizedTest
-  @EnumSource(TcpKeepProbeOptionOracle.class)
   void findsNoOptionOnASocketThatDoesNotSupportIt(TcpKeepProbeOptionOracle optionOracle)
       throws IOException {
     try (Socket unsupportingSocket = new SocketWithoutExtendedOptions()) {

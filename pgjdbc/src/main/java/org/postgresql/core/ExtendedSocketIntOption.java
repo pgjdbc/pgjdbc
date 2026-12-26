@@ -18,10 +18,4 @@ interface ExtendedSocketIntOption {
    * @throws UnsupportedOperationException if the socket does not support the option after all
    */
   void setValue(int value) throws IOException;
-
-  /**
-   * @return the value the socket uses
-   * @throws IOException if the operating system fails to report the value
-   */
-  int getValue() throws IOException;
 }

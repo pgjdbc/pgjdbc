@@ -108,11 +108,6 @@ class ExtendedSocketOptionAccessorImpl implements ExtendedSocketOptionAccessor {
     public void setValue(int value) throws IOException {
       socket.setOption(socketOption, value);
     }
-
-    @Override
-    public int getValue() throws IOException {
-      return socket.getOption(socketOption);
-    }
   }
 
 }
