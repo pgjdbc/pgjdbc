@@ -162,6 +162,11 @@ class SimpleQuery implements Query {
     return statementName;
   }
 
+  @Override
+  public @Nullable String getPreparedStatementName() {
+    return statementName;
+  }
+
   boolean isPreparedFor(int[] paramTypes, short deallocateEpoch) {
     if (statementName == null || preparedTypes == null) {
       return false; // Not prepared.
