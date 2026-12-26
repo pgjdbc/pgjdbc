@@ -304,6 +304,18 @@ public class BatchExecuteTest extends BaseTest4 {
     }
   }
 
+  @Test
+  public void batchReturningUpdatesSameRow() throws SQLException {
+    try (PreparedStatement ps = con.prepareStatement(
+        "UPDATE testbatch SET col1 = col1 + 1 WHERE pk = 1 RETURNING col1")) {
+      for (int i = 0; i < 3; i++) {
+        ps.addBatch();
+      }
+      ps.executeBatch();
+      assertEquals(3, getCol1Value());
+    }
+  }
+
   private int getCol1Value() throws SQLException {
     Statement stmt = con.createStatement();
     try {
