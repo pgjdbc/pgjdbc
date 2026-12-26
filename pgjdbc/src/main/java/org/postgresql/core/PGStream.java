@@ -920,13 +920,46 @@ public class PGStream implements Closeable, Flushable {
    */
   @Override
   public void close() throws IOException {
+    Throwable primary = null;
     if (!broken) {
       // Flushing would send the rest of a half written request to a peer that is already
       // discarding it.
-      pgOutput.close();
+      try {
+        pgOutput.close();
+      } catch (Throwable e) {
+        primary = e;
+      }
     }
-    pgInput.close();
-    connection.close();
+    try {
+      pgInput.close();
+    } catch (Throwable e) {
+      primary = recordCloseFailure(primary, e);
+    }
+    try {
+      connection.close();
+    } catch (Throwable e) {
+      primary = recordCloseFailure(primary, e);
+    }
+    if (primary != null) {
+      if (primary instanceof IOException) {
+        throw (IOException) primary;
+      }
+      if (primary instanceof RuntimeException) {
+        throw (RuntimeException) primary;
+      }
+      if (primary instanceof Error) {
+        throw (Error) primary;
+      }
+      throw new IOException(primary);
+    }
+  }
+
+  private static Throwable recordCloseFailure(@Nullable Throwable primary, Throwable failure) {
+    if (primary == null) {
+      return failure;
+    }
+    Throwables.addSuppressed(primary, failure);
+    return primary;
   }
 
   public void setNetworkTimeout(int milliseconds) throws IOException {
