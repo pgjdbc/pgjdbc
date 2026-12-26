@@ -23,6 +23,7 @@ import org.postgresql.util.TestLogHandler;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -46,6 +47,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
 
+@Isolated("Records the JVM-wide TcpKeepSettings logger, which concurrent connections also log to")
 class TcpKeepSettingsTest {
 
   @Test
