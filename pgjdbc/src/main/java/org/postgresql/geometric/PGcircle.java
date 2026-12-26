@@ -68,7 +68,7 @@ public class PGcircle extends PGobject implements Serializable, Cloneable {
 
   /**
    * @param s definition of the circle in PostgreSQL's syntax.
-   * @throws SQLException on conversion failure
+   * @throws SQLException on conversion failure; the circle keeps its previous value
    */
   @Override
   public void setValue(@Nullable String s) throws SQLException {
@@ -83,8 +83,11 @@ public class PGcircle extends PGobject implements Serializable, Cloneable {
     }
 
     try {
-      center = new PGpoint(t.getToken(0));
-      radius = Double.parseDouble(t.getToken(1));
+      // Parse both parts first, so that a failure leaves the fields unchanged
+      PGpoint newCenter = new PGpoint(t.getToken(0));
+      double newRadius = Double.parseDouble(t.getToken(1));
+      center = newCenter;
+      radius = newRadius;
     } catch (NumberFormatException e) {
       throw new PSQLException(GT.tr("Conversion to type {0} failed: {1}.", type, s),
           PSQLState.DATA_TYPE_MISMATCH, e);

@@ -51,7 +51,7 @@ public class PGpolygon extends PGobject implements Serializable, Cloneable {
 
   /**
    * @param s Definition of the polygon in PostgreSQL's syntax
-   * @throws SQLException on conversion failure
+   * @throws SQLException on conversion failure; the polygon keeps its previous value
    */
   @Override
   public void setValue(@Nullable String s) throws SQLException {
@@ -61,12 +61,17 @@ public class PGpolygon extends PGobject implements Serializable, Cloneable {
     }
     PGtokenizer t = new PGtokenizer(PGtokenizer.removePara(s), ',');
     int npoints = t.getSize();
+    // Parse all points first, so that a failure leaves the fields unchanged
+    PGpoint[] newPoints = new PGpoint[npoints];
+    for (int p = 0; p < npoints; p++) {
+      newPoints[p] = new PGpoint(t.getToken(p));
+    }
     PGpoint[] points = this.points;
     if (points == null || points.length != npoints) {
-      this.points = points = new PGpoint[npoints];
-    }
-    for (int p = 0; p < npoints; p++) {
-      points[p] = new PGpoint(t.getToken(p));
+      this.points = newPoints;
+    } else {
+      // Keep the array, because the field is public and callers can hold a reference to it
+      System.arraycopy(newPoints, 0, points, 0, npoints);
     }
   }
 
