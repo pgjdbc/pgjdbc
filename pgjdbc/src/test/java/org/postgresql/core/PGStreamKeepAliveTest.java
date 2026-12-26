@@ -18,11 +18,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
 import java.util.Properties;
 
 import javax.net.SocketFactory;
@@ -59,6 +61,18 @@ class PGStreamKeepAliveTest {
       assumeTrue(optionOracle.isSupportedBy(socket),
           "the JDK or the operating system does not support " + optionOracle);
       assertEquals(80, optionOracle.getValue(socket));
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void keepAliveIsAppliedToASocketThatTakesOptionsOnlyOnceConnected(boolean tcpKeepAlive)
+      throws Exception {
+    Properties properties = new Properties();
+    PGProperty.TCP_KEEP_ALIVE.set(properties, tcpKeepAlive);
+
+    try (PGStream pgStream = openStream(new LateOptionsSocketFactory(), properties)) {
+      assertEquals(tcpKeepAlive, pgStream.getSocket().getKeepAlive());
     }
   }
 
@@ -112,9 +126,55 @@ class PGStreamKeepAliveTest {
   }
 
   private PGStream openStream(Properties properties) throws Exception {
+    return openStream(SocketFactory.getDefault(), properties);
+  }
+
+  private PGStream openStream(SocketFactory socketFactory, Properties properties)
+      throws Exception {
     HostSpec hostSpec = new HostSpec(InetAddress.getLoopbackAddress().getHostAddress(),
         serverSocket.getLocalPort());
-    return new PGStream(SocketFactory.getDefault(), hostSpec, 0,
+    return new PGStream(socketFactory, hostSpec, 0,
         PGProperty.MAX_SEND_BUFFER_SIZE.getInt(properties), TcpKeepSettings.read(properties));
+  }
+
+  /**
+   * Hands the driver sockets that refuse {@code SO_KEEPALIVE} until they are connected. The driver
+   * only calls {@link #createSocket()}.
+   */
+  private static class LateOptionsSocketFactory extends SocketFactory {
+
+    @Override
+    public Socket createSocket() {
+      return new Socket() {
+        @Override
+        public void setKeepAlive(boolean on) throws SocketException {
+          if (!isConnected()) {
+            throw new SocketException("Socket is not connected");
+          }
+          super.setKeepAlive(on);
+        }
+      };
+    }
+
+    @Override
+    public Socket createSocket(String host, int port) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public Socket createSocket(String host, int port, InetAddress localHost, int localPort) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public Socket createSocket(InetAddress host, int port) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public Socket createSocket(InetAddress address, int port, InetAddress localAddress,
+        int localPort) {
+      throw new UnsupportedOperationException();
+    }
   }
 }

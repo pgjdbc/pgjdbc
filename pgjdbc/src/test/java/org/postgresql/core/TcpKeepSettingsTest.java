@@ -41,11 +41,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
-import java.util.UUID;
+import java.util.Random;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
+import java.util.stream.Collectors;
 
 @Isolated("Records the JVM-wide TcpKeepSettings logger, which concurrent connections also log to")
 class TcpKeepSettingsTest {
@@ -113,8 +114,10 @@ class TcpKeepSettingsTest {
     PGProperty.TCP_KEEP_ALIVE.set(properties, true);
     optionOracle.getProperty().set(properties, 60000);
     PGProperty.SOCKET_FACTORY.set(properties, SocketRejectingOptionsFactory.class.getName());
-    // The value is rejected before the socket connects, so the host does not need to exist
-    String host = UUID.randomUUID() + ".invalid";
+    // The sockets of this factory accept any address, so nothing needs to listen on this one. It is
+    // random so that no other test has reported its status, and an IP address to need no name lookup
+    String host = "127." + new Random().ints(3, 1, 255).mapToObj(String::valueOf)
+        .collect(Collectors.joining("."));
     String url = "jdbc:postgresql://" + host + "/test";
 
     SQLException e = assertThrows(SQLException.class,

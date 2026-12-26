@@ -349,7 +349,6 @@ public class PGStream implements Closeable, Flushable {
       if (localSocketAddress != null) {
         socket.bind(new InetSocketAddress(InetAddress.getByName(localSocketAddress), 0));
       }
-      tcpKeepSettings.applyTo(socket);
       if (!socket.isConnected()) {
         // When using a SOCKS proxy, the host might not be resolvable locally,
         // thus we defer resolution until the traffic reaches the proxy. If there
@@ -359,6 +358,7 @@ public class PGStream implements Closeable, Flushable {
             : InetSocketAddress.createUnresolved(hostSpec.getHost(), hostSpec.getPort());
         socket.connect(address, timeout);
       }
+      tcpKeepSettings.applyTo(socket);
       return socket;
     } catch ( Exception ex ) {
       if (socket != null) {
