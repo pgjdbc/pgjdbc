@@ -74,8 +74,9 @@ public enum ClassLoaderStrategy {
   }
 
   /**
-   * Returns the non-null classloaders to try, in priority order. A null input (for instance a null
-   * context classloader) is dropped, so the list contains only classloaders the caller can use.
+   * Returns the non-null classloaders to try, in priority order. A null input
+   * (for instance a null context classloader) is dropped, and a classloader
+   * passed as both arguments is listed once.
    *
    * @param driverClassLoader the driver's own classloader
    * @param contextClassLoader the thread context classloader
@@ -104,7 +105,7 @@ public enum ClassLoaderStrategy {
     if (first == null) {
       return singletonOrEmpty(second);
     }
-    if (second == null) {
+    if (second == null || second == first) {
       return Collections.singletonList(first);
     }
     return Arrays.asList(first, second);

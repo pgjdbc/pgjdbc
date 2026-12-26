@@ -5,19 +5,29 @@
 
 package org.postgresql.util;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.postgresql.geometric.PGpoint;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
 class ClassUtilsTest {
+
+  /** A class name that only {@link FailingClassLoader} is asked for. */
+  private static final String MISSING =
+      "org.postgresql.util.ClassUtilsTest$Missing";
 
   @Test
   void loadsClassWithDriverClassLoader() throws Exception {
@@ -70,6 +80,118 @@ class ClassUtilsTest {
     }
   }
 
+  @ParameterizedTest
+  @EnumSource(names = {"DRIVER_FIRST", "CONTEXT_FIRST"})
+  void sameClassLoaderTwiceThrowsItsClassNotFoundException(
+      ClassLoaderStrategy strategy) {
+    ClassNotFoundException failure = new ClassNotFoundException(MISSING);
+    FailingClassLoader loader = new FailingClassLoader(failure);
+    ClassNotFoundException thrown = forNameMissing(strategy, loader, loader);
+    assertSame(failure, thrown);
+    assertEquals(1, loader.lookups, "the shared classloader is asked once");
+    assertArrayEquals(new Throwable[0], thrown.getSuppressed());
+  }
+
+  @Test
+  void distinctClassLoadersSharingOneFailureThrowIt() {
+    ClassNotFoundException failure = new ClassNotFoundException(MISSING);
+    FailingClassLoader driver = new FailingClassLoader(failure);
+    FailingClassLoader context = new FailingClassLoader(failure);
+    ClassNotFoundException thrown =
+        forNameMissing(ClassLoaderStrategy.DRIVER_FIRST, driver, context);
+    assertSame(failure, thrown);
+    assertArrayEquals(new Throwable[0], thrown.getSuppressed());
+    assertEquals(1, driver.lookups);
+    assertEquals(1, context.lookups);
+  }
+
+  @Test
+  void driverFirstSuppressesTheContextFailure() {
+    ClassNotFoundException driverFailure = new ClassNotFoundException(MISSING);
+    ClassNotFoundException contextFailure = new ClassNotFoundException(MISSING);
+    ClassNotFoundException thrown = forNameMissing(
+        ClassLoaderStrategy.DRIVER_FIRST,
+        new FailingClassLoader(driverFailure),
+        new FailingClassLoader(contextFailure));
+    assertSame(driverFailure, thrown);
+    assertArrayEquals(new Throwable[]{contextFailure}, thrown.getSuppressed());
+  }
+
+  @Test
+  void contextFirstSuppressesTheDriverFailure() {
+    ClassNotFoundException driverFailure = new ClassNotFoundException(MISSING);
+    ClassNotFoundException contextFailure = new ClassNotFoundException(MISSING);
+    ClassNotFoundException thrown = forNameMissing(
+        ClassLoaderStrategy.CONTEXT_FIRST,
+        new FailingClassLoader(driverFailure),
+        new FailingClassLoader(contextFailure));
+    assertSame(contextFailure, thrown);
+    assertArrayEquals(new Throwable[]{driverFailure}, thrown.getSuppressed());
+  }
+
+  @Test
+  void distinctFailuresThatAreEqualAreBothKept() {
+    ClassNotFoundException driverFailure = new EqualFailure();
+    ClassNotFoundException contextFailure = new EqualFailure();
+    ClassNotFoundException thrown = forNameMissing(
+        ClassLoaderStrategy.DRIVER_FIRST,
+        new FailingClassLoader(driverFailure),
+        new FailingClassLoader(contextFailure));
+    assertSame(driverFailure, thrown);
+    // assertArrayEquals would compare with EqualFailure.equals, which
+    // matches any ClassNotFoundException, so the element is checked by
+    // identity.
+    Throwable[] suppressed = thrown.getSuppressed();
+    assertEquals(1, suppressed.length);
+    assertSame(contextFailure, suppressed[0]);
+  }
+
+  @Test
+  void noClassLoaderToTryThrowsNewClassNotFoundException() {
+    // DRIVER with a null driver classloader leaves no classloader to try.
+    ClassNotFoundException thrown = assertThrows(ClassNotFoundException.class,
+        () -> ClassUtils.forName(MISSING, Object.class,
+            ClassLoaderStrategy.DRIVER, null));
+    assertEquals(MISSING, thrown.getMessage());
+    assertArrayEquals(new Throwable[0], thrown.getSuppressed());
+    assertNull(thrown.getCause());
+  }
+
+  @Test
+  void laterFailureIsAddedAfterExistingSuppressed() {
+    ClassNotFoundException earlier = new ClassNotFoundException(MISSING);
+    ClassNotFoundException driverFailure = new ClassNotFoundException(MISSING);
+    driverFailure.addSuppressed(earlier);
+    ClassNotFoundException contextFailure = new ClassNotFoundException(MISSING);
+    ClassNotFoundException thrown = forNameMissing(
+        ClassLoaderStrategy.DRIVER_FIRST,
+        new FailingClassLoader(driverFailure),
+        new FailingClassLoader(contextFailure));
+    assertSame(driverFailure, thrown);
+    Throwable[] suppressed = thrown.getSuppressed();
+    assertEquals(2, suppressed.length);
+    assertSame(earlier, suppressed[0]);
+    assertSame(contextFailure, suppressed[1]);
+  }
+
+  /**
+   * Looks up {@link #MISSING} with the given driver classloader and the given
+   * classloader as the thread context classloader, which is restored after.
+   */
+  private static ClassNotFoundException forNameMissing(
+      ClassLoaderStrategy strategy, ClassLoader driverLoader,
+      ClassLoader contextLoader) {
+    ClassLoader original = Thread.currentThread().getContextClassLoader();
+    try {
+      Thread.currentThread().setContextClassLoader(contextLoader);
+      return assertThrows(ClassNotFoundException.class,
+          () -> ClassUtils.forName(MISSING, Object.class, strategy,
+              driverLoader));
+    } finally {
+      Thread.currentThread().setContextClassLoader(original);
+    }
+  }
+
   private static byte[] bytecodeOf(Class<?> clazz) throws IOException {
     try (InputStream in = clazz.getResourceAsStream(clazz.getSimpleName() + ".class")) {
       if (in == null) {
@@ -114,6 +236,54 @@ class ClassUtilsTest {
         }
       }
       return super.loadClass(name, resolve);
+    }
+  }
+
+  /**
+   * Throws the one {@link ClassNotFoundException} instance it was given for
+   * every lookup of {@link #MISSING}, and counts those lookups. It throws
+   * before delegating, so {@link #MISSING} never reaches a JDK loader; other
+   * names go to the bootstrap classloader.
+   */
+  private static final class FailingClassLoader extends ClassLoader {
+    private final ClassNotFoundException failure;
+    int lookups;
+
+    FailingClassLoader(ClassNotFoundException failure) {
+      super(null);
+      this.failure = failure;
+    }
+
+    @Override
+    protected Class<?> loadClass(String name, boolean resolve)
+        throws ClassNotFoundException {
+      if (MISSING.equals(name)) {
+        lookups++;
+        throw failure;
+      }
+      return super.loadClass(name, resolve);
+    }
+  }
+
+  /**
+   * Equal to every {@link ClassNotFoundException}, so a check that compares
+   * failures with equals, rather than by identity, drops a distinct failure.
+   */
+  private static final class EqualFailure extends ClassNotFoundException {
+    private static final long serialVersionUID = 1L;
+
+    EqualFailure() {
+      super(MISSING);
+    }
+
+    @Override
+    public boolean equals(@Nullable Object o) {
+      return o instanceof ClassNotFoundException;
+    }
+
+    @Override
+    public int hashCode() {
+      return 0;
     }
   }
 }
