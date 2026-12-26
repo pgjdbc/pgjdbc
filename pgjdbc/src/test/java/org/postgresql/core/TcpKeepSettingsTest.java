@@ -112,8 +112,7 @@ class TcpKeepSettingsTest {
     PGProperty.TCP_KEEP_ALIVE_IDLE.set(properties, 700);
     PGProperty.TCP_KEEP_ALIVE_INTERVAL.set(properties, 1200);
     TcpKeepSettings settings = TcpKeepSettings.read(properties);
-    String reason = SocketRejectingOptions.class.getName() + " does not support it on Java "
-        + System.getProperty("java.version") + " on " + System.getProperty("os.name");
+    String reason = SocketRejectingOptions.class.getName() + " rejected it: Invalid argument";
 
     try (Socket socket = new SocketRejectingOptions()) {
       assumeEveryProbeOptionIsSupportedBy(socket);
@@ -121,9 +120,9 @@ class TcpKeepSettingsTest {
 
       assertTrue(socket.getKeepAlive());
       assertEquals(Arrays.asList(
-          "Ignoring tcpKeepAliveCount: " + reason,
-          "Ignoring tcpKeepAliveIdle: " + reason,
-          "Ignoring tcpKeepAliveInterval: " + reason), formatMessages(records));
+          "Ignoring tcpKeepAliveCount=60: " + reason,
+          "Ignoring tcpKeepAliveIdle=700: " + reason,
+          "Ignoring tcpKeepAliveInterval=1200: " + reason), formatMessages(records));
       assertEquals(Arrays.asList(Level.WARNING, Level.WARNING, Level.WARNING), extractLevels(records));
     }
   }

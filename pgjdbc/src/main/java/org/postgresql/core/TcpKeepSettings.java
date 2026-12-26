@@ -29,15 +29,16 @@ import java.util.logging.Logger;
  * created. A probe option that is not configured keeps the value of that socket. Like libpq, the
  * probe options are only read and applied when keep-alive is enabled, an option the JDK, the
  * operating system or the socket does not support is ignored, and a value the operating system
- * rejects fails the connection. An ignored option is logged at WARNING the first time for each
- * property and socket class, and at FINE after that: the cause lasts as long as the JVM, so
- * repeating the warning on every connection would only add noise.</p>
+ * rejects fails the connection. A value only the socket rejects is ignored too. An ignored option is
+ * logged at WARNING the first time for each property, socket class and message, and at FINE after
+ * that: the cause usually lasts as long as the JVM, so repeating the warning on every connection
+ * would only add noise.</p>
  */
 public final class TcpKeepSettings {
 
   private static final Logger LOGGER = Logger.getLogger(TcpKeepSettings.class.getName());
 
-  private static final Set<String> REPORTED_UNSUPPORTED_OPTIONS = ConcurrentHashMap.newKeySet();
+  private static final Set<String> REPORTED_IGNORED_OPTIONS = ConcurrentHashMap.newKeySet();
 
   /**
    * Leaves every keep-alive setting of the socket unchanged, {@code SO_KEEPALIVE} included.
@@ -117,7 +118,7 @@ public final class TcpKeepSettings {
       logUnsupportedOption(property, socket);
     } catch (SocketException e) {
       if (!isRejectedByTheOperatingSystem(optionFinder, value)) {
-        logUnsupportedOption(property, socket);
+        logRejectedOption(property, socket, value, e);
         return;
       }
       throw new ValueRejectedException(GT.tr("The operating system rejected {0}={1}: {2}",
@@ -145,14 +146,25 @@ public final class TcpKeepSettings {
   }
 
   private static void logUnsupportedOption(PGProperty property, Socket socket) {
+    logIgnoredOption(property, socket, "Ignoring {0}: {1} does not support it on Java {2} on {3}",
+        System.getProperty("java.version"), System.getProperty("os.name"));
+  }
+
+  private static void logRejectedOption(PGProperty property, Socket socket, int value,
+      SocketException e) {
+    logIgnoredOption(property, socket, "Ignoring {0}={2}: {1} rejected it: {3}",
+        String.valueOf(value), String.valueOf(e.getMessage()));
+  }
+
+  private static void logIgnoredOption(PGProperty property, Socket socket, String message,
+      String firstDetail, String secondDetail) {
     String socketClassName = socket.getClass().getName();
     Level level = Level.FINE;
-    if (REPORTED_UNSUPPORTED_OPTIONS.add(property.getName() + " " + socketClassName)) {
+    if (REPORTED_IGNORED_OPTIONS.add(property.getName() + " " + socketClassName + " " + message)) {
       level = Level.WARNING;
     }
-    LOGGER.log(level, "Ignoring {0}: {1} does not support it on Java {2} on {3}",
-        new Object[]{property.getName(), socketClassName, System.getProperty("java.version"),
-            System.getProperty("os.name")});
+    LOGGER.log(level, message,
+        new Object[]{property.getName(), socketClassName, firstDetail, secondDetail});
   }
 
   /**
