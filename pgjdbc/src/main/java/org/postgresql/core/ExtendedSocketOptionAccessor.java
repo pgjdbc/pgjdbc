@@ -16,7 +16,7 @@ interface ExtendedSocketOptionAccessor {
 
   /**
    * Looks up {@code TCP_KEEPCOUNT} on {@code socket}, as configured by {@code tcpKeepAliveCount}.
-   * It is never found on Java 8. From Java 11, whether {@code socket} accepts it depends on the
+   * It is never found before Java 11. From Java 11, whether {@code socket} accepts it depends on the
    * JDK, the operating system and the socket implementation.
    *
    * @param socket the socket to look the option up on
@@ -27,7 +27,7 @@ interface ExtendedSocketOptionAccessor {
 
   /**
    * Looks up {@code TCP_KEEPIDLE} on {@code socket}, as configured by {@code tcpKeepAliveIdle}.
-   * It is never found on Java 8. From Java 11, whether {@code socket} accepts it depends on the
+   * It is never found before Java 11. From Java 11, whether {@code socket} accepts it depends on the
    * JDK, the operating system and the socket implementation.
    *
    * @param socket the socket to look the option up on
@@ -38,7 +38,7 @@ interface ExtendedSocketOptionAccessor {
 
   /**
    * Looks up {@code TCP_KEEPINTERVAL} on {@code socket}, as configured by
-   * {@code tcpKeepAliveInterval}. It is never found on Java 8. From Java 11, whether {@code socket}
+   * {@code tcpKeepAliveInterval}. It is never found before Java 11. From Java 11, whether {@code socket}
    * accepts it depends on the JDK, the operating system and the socket implementation.
    *
    * @param socket the socket to look the option up on

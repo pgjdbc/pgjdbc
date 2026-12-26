@@ -19,8 +19,8 @@ import java.util.logging.Logger;
  * This is the Java 11+ implementation, which looks the options up in
  * {@code jdk.net.ExtendedSocketOptions}.
  *
- * <p>This class replaces the Java 8 implementation, which finds no option, via the multi-release
- * JAR mechanism when running on Java 11+.</p>
+ * <p>This class replaces the implementation used before Java 11, which finds no option, via the
+ * multi-release JAR mechanism when running on Java 11+.</p>
  */
 class ExtendedSocketOptionAccessorImpl implements ExtendedSocketOptionAccessor {
 

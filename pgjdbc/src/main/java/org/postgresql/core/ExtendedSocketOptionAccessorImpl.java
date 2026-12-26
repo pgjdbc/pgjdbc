@@ -10,8 +10,8 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import java.net.Socket;
 
 /**
- * This is the Java 8 implementation, which finds no option. JDK 8u272 added the keep-alive probe
- * options to {@code jdk.net.ExtendedSocketOptions}, but Java 8's {@code Socket} has no
+ * This is the implementation used before Java 11, which finds no option. JDK 8u272 added the
+ * keep-alive probe options to {@code jdk.net.ExtendedSocketOptions}, but Java 8's {@code Socket} has no
  * {@code setOption}: they are set through {@code jdk.net.Sockets}, which this class does not use.
  * Java 8 support is left out by choice.
  *

@@ -911,7 +911,7 @@ public enum PGProperty {
   TCP_KEEP_ALIVE(
       "tcpKeepAlive",
       "false",
-      "Enable or disable TCP keep-alive. {@code tcpKeepAliveCount}, {@code tcpKeepAliveIdle} and {@code tcpKeepAliveInterval} have no effect unless it is {@code true}. The default is {@code false}."),
+      "Enable or disable TCP keep-alive. tcpKeepAliveCount, tcpKeepAliveIdle and tcpKeepAliveInterval have no effect unless it is true. The default is false."),
 
   /**
    * The number of unanswered keep-alive probes after which the connection is considered broken. When unset, the operating system's value applies. Has no effect unless {@code tcpKeepAlive} is {@code true}. Where the JDK, the operating system or the socket from {@code socketFactory} does not support it, the driver logs a warning and connects without it; {@code tcpKeepAlive} in the <a href="https://jdbc.postgresql.org/documentation/use/">documentation</a> lists the supported platforms. A value that is not a positive integer, or that the operating system rejects, fails the connection.
