@@ -938,9 +938,7 @@ final class ArrayEncoding {
         }
 
         if (array[i] != null) {
-          sb.append("\"\\\\x");
-          PGbytea.appendHexString(sb, array[i], 0, array[i].length);
-          sb.append('"');
+          appendByteaElement(sb, array[i]);
         } else {
           sb.append("NULL");
         }
@@ -982,10 +980,9 @@ final class ArrayEncoding {
         }
         if (array[i] == null) {
           sb.append('N').append('U').append('L').append('L');
+        } else if (array[i] instanceof byte[]) {
+          appendByteaElement(sb, (byte[]) array[i]);
         } else if (array[i].getClass().isArray()) {
-          if (array[i] instanceof byte[]) {
-            throw new UnsupportedOperationException("byte[] nested inside Object[]");
-          }
           try {
             getArrayEncoder(array[i]).appendArray(sb, delim, array[i]);
           } catch (PSQLException e) {
@@ -999,6 +996,12 @@ final class ArrayEncoding {
       sb.append('}');
     }
   };
+
+  private static void appendByteaElement(StringBuilder sb, byte[] value) {
+    sb.append("\"\\\\x");
+    PGbytea.appendHexString(sb, value, 0, value.length);
+    sb.append('"');
+  }
 
   @SuppressWarnings("rawtypes")
   private static final Map<Class, AbstractArrayEncoder> ARRAY_CLASS_TO_ENCODER = new HashMap<>(

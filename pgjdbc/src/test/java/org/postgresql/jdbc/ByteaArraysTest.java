@@ -7,7 +7,6 @@ package org.postgresql.jdbc;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import org.postgresql.core.Oid;
 
@@ -46,15 +45,10 @@ public class ByteaArraysTest extends AbstractArraysTest<byte[][]> {
   }
 
   @Test
-  void objectArrayWrapper() throws Exception {
-    final Object[] array = new Object[]{new byte[]{0x1, 0x2, (byte) 0xFF, 0x4}, new byte[]{0x5, 0x6, 0x7, (byte) 0xFF}};
+  void encodesByteArraysInObjectArrayAsBytea() throws Exception {
+    final Object[] array = {null, new byte[]{0x01, (byte) 0xFF}, new byte[0], new byte[]{0x00}};
 
-    final ArrayEncoding.ArrayEncoder<Object[]> copySupport = ArrayEncoding.getArrayEncoder(array);
-    try {
-      copySupport.toArrayString(',', array);
-      fail("byte[] in Object[] should not be supported");
-    } catch (UnsupportedOperationException e) {
-      assertEquals("byte[] nested inside Object[]", e.getMessage());
-    }
+    final ArrayEncoding.ArrayEncoder<Object[]> encoder = ArrayEncoding.getArrayEncoder(array);
+    assertEquals("{NULL,\"\\\\x01ff\",\"\\\\x\",\"\\\\x00\"}", encoder.toArrayString(',', array));
   }
 }
