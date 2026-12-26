@@ -5,6 +5,8 @@
 
 package org.postgresql.util;
 
+import org.postgresql.util.internal.Throwables;
+
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 /**
@@ -46,7 +48,7 @@ public final class ClassUtils {
         if (firstFailure == null) {
           firstFailure = e;
         } else {
-          firstFailure.addSuppressed(e);
+          Throwables.addSuppressed(firstFailure, e);
         }
       }
     }

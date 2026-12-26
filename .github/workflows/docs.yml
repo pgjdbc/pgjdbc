@@ -41,10 +41,12 @@ jobs:
           persist-credentials: false
 
       - name: Setup Hugo
-        uses: peaceiris/actions-hugo@2752ce1d29631191ea3f27c23495fa06139a5b78 # v3.2.1
+        uses: peaceiris/actions-hugo@d1c81a15d4e6dca7086a17b9c2565cb70fd576bf # v3.3.0
         with:
-          hugo-version: '0.168.0'
-          extended: true
+          hugo-version: '0.172.4'
+          # Hugo compiles docs/assets/sass with Dart Sass and does not ship
+          # it. Without this input the build fails in css.Sass.
+          dart-sass-version: '2.3.0'
 
       - name: Lint the workflows
         if: github.event_name == 'pull_request'
@@ -128,7 +130,7 @@ jobs:
           touch ./docs/public/documentation/publicapi/resources/fonts/dejavu.css
 
       - name: Upload artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: site
           path: ./docs/public

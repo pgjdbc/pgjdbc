@@ -53,6 +53,7 @@ import org.postgresql.util.PGmoney;
 import org.postgresql.util.PGobject;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
+import org.postgresql.util.internal.Throwables;
 import org.postgresql.xml.DefaultPGXmlFactoryFactory;
 import org.postgresql.xml.LegacyInsecurePGXmlFactoryFactory;
 import org.postgresql.xml.PGXmlFactoryFactory;
@@ -418,11 +419,7 @@ public class PgConnection implements BaseConnection {
     } catch (SQLException | RuntimeException | Error e) {
       // close() is idempotent (QueryExecutorBase.close checks isClosed), so this is a safe no-op
       // if a setup step already closed the executor.
-      try {
-        queryExecutor.close();
-      } catch (Exception suppressed) {
-        e.addSuppressed(suppressed);
-      }
+      Throwables.closeAfterFailure(queryExecutor::close, e);
       throw e;
     }
   }

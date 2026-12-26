@@ -212,8 +212,8 @@ The pages show the `date` from the front matter. The date in the file name sets 
 changelog even when its `date` is later than the time of the build. A changelog that sets `draft: true` is left out
 of the site, and its release is not the current release.
 
-The Java 7 and Java 6 cards on the download page name 42.2.29.jre7 and 42.2.27.jre6, which
-`docs/layouts/shortcodes/recent-versions.html` sets. No release after 42.2.29 builds jre7 jars, and no release
+The Java 7 and Java 6 cards on the download page name 42.2.30.jre7 and 42.2.27.jre6, which
+`docs/layouts/shortcodes/recent-versions.html` sets. No release after 42.2.30 builds jre7 jars, and no release
 after 42.2.27 builds jre6 jars.
 
 Each jar link on the download page points at `<downloadBaseURL>postgresql-<version>.jar`. The `downloadBaseURL` param

@@ -108,6 +108,7 @@ import org.postgresql.util.PSQLWarning;
 import org.postgresql.util.ServerErrorMessage;
 import org.postgresql.util.internal.IntSet;
 import org.postgresql.util.internal.SourceStreamIOException;
+import org.postgresql.util.internal.Throwables;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
@@ -2034,7 +2035,7 @@ public class QueryExecutorImpl extends QueryExecutorBase {
           if (bindException == null) {
             bindException = new PGBindException(sse.getCause());
           } else {
-            bindException.addSuppressed(sse.getCause());
+            Throwables.addSuppressed(bindException, sse.getCause());
           }
           // Write out the missing bytes so the stream does not corrupt
           pgStream.sendZeros(sse.getBytesRemaining());

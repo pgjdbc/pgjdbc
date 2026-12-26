@@ -99,14 +99,23 @@ public class PGline extends PGobject implements Serializable, Cloneable {
   }
 
   private void setValue(double x1, double y1, double x2, double y2) {
-    if (x1 == x2) {
+    // Same coefficients as PostgreSQL's line_construct_pts: the line is a*x + b*y + c = 0
+    if (x1 == x2 && y1 == y2) {
+      // Two equal points don't define a line. The constructors can't throw a checked exception, so
+      // leave a = b = 0, which the server rejects.
+      a = 0;
+      b = 0;
+      c = 0;
+    } else if (x1 == x2) {
+      // Vertical line x = x1
       a = -1;
       b = 0;
+      c = x1;
     } else {
       a = (y2 - y1) / (x2 - x1);
       b = -1;
+      c = y1 - a * x1;
     }
-    c = y1 - a * x1;
   }
 
   /**
@@ -153,9 +162,12 @@ public class PGline extends PGobject implements Serializable, Cloneable {
       }
       PGpoint point1 = new PGpoint(t.getToken(0));
       PGpoint point2 = new PGpoint(t.getToken(1));
-      a = point2.x - point1.x;
-      b = point2.y - point1.y;
-      c = point1.y;
+      if (point1.x == point2.x && point1.y == point2.y) {
+        throw new PSQLException(
+            GT.tr("Conversion to type {0} failed: {1}.", type, s),
+            PSQLState.DATA_TYPE_MISMATCH);
+      }
+      setValue(point1.x, point1.y, point2.x, point2.y);
     }
   }
 
