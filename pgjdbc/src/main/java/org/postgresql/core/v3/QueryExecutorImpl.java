@@ -506,9 +506,13 @@ public class QueryExecutorImpl extends QueryExecutorBase {
           pgStream.flush();
           processResults(handler, flags, adaptiveFetch);
           estimatedReceiveBufferBytes = 0;
-          handler
-              .handleError(new PSQLException(GT.tr("Unable to bind parameter values for statement."),
-                  PSQLState.INVALID_PARAMETER_VALUE, se.getIOException()));
+          PSQLException bindError = new PSQLException(
+              GT.tr("Unable to bind parameter values for statement."),
+              PSQLState.INVALID_PARAMETER_VALUE, se.getIOException());
+          for (Throwable suppressed : se.getSuppressed()) {
+            Throwables.addSuppressed(bindError, suppressed);
+          }
+          handler.handleError(bindError);
         }
       } catch (IOException e) {
         abort();
@@ -2017,9 +2021,7 @@ public class QueryExecutorImpl extends QueryExecutorBase {
     // If an error occurs when reading a stream we have to
     // continue pumping out data to match the length we
     // said we would. Once we've done that we throw
-    // this exception. Multiple exceptions can occur and
-    // it really doesn't matter which one is reported back
-    // to the caller.
+    // the first exception with any later failures suppressed.
     //
     PGBindException bindException = null;
 
