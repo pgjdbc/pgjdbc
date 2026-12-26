@@ -281,8 +281,7 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
 
       if (sslNegotiation != SslNegotiation.DIRECT) {
         newStream =
-            enableGSSEncrypted(newStream, gssEncMode, tcpKeepSettings, hostSpec.getHost(), info,
-                connectTimeout);
+            enableGSSEncrypted(newStream, gssEncMode, hostSpec.getHost(), info, connectTimeout);
       }
       // if we have a security context then gss negotiation succeeded. Do not attempt SSL
       // negotiation
@@ -570,8 +569,8 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
     return start + tz.substring(4);
   }
 
-  private static PGStream enableGSSEncrypted(PGStream pgStream, GSSEncMode gssEncMode,
-      TcpKeepSettings tcpKeepSettings, String host, Properties info, int connectTimeout)
+  private static PGStream enableGSSEncrypted(PGStream pgStream, GSSEncMode gssEncMode, String host, Properties info,
+      int connectTimeout)
       throws IOException, PSQLException {
 
     if ( gssEncMode == GSSEncMode.DISABLE ) {
@@ -632,10 +631,7 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
         }
 
         // We have to reconnect to continue.
-        pgStream.close();
-        int maxSendBufferSize = PGProperty.MAX_SEND_BUFFER_SIZE.getInt(info);
-        return new PGStream(pgStream.getSocketFactory(), pgStream.getHostSpec(), connectTimeout,
-            maxSendBufferSize, tcpKeepSettings);
+        return new PGStream(pgStream, connectTimeout);
 
       case 'N':
         LOGGER.log(Level.FINEST, " <=BE GSSEncrypted Refused");

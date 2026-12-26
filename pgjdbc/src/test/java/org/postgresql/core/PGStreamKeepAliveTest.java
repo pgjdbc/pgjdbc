@@ -6,6 +6,7 @@
 package org.postgresql.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -25,6 +26,10 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
 
 import javax.net.SocketFactory;
@@ -33,7 +38,7 @@ import javax.net.SocketFactory;
  * The {@link PGStream} constructors only connect a socket, so a loopback listener stands in for
  * the server.
  */
-class PGStreamKeepAliveTest {
+public class PGStreamKeepAliveTest {
 
   private ServerSocket serverSocket;
 
@@ -153,6 +158,23 @@ class PGStreamKeepAliveTest {
     }
   }
 
+  @Test
+  void theReconnectAfterAGssErrorKeepsTheKeepAliveEnabledByTheSettings() throws Exception {
+    Properties properties = new Properties();
+    PGProperty.TCP_KEEP_ALIVE.set(properties, true);
+    PGProperty.GSS_ENC_MODE.set(properties, "prefer");
+    PGProperty.SSL_MODE.set(properties, "disable");
+    PGProperty.SOCKET_FACTORY.set(properties, GssErrorSocketFactory.class.getName());
+    String url = "jdbc:postgresql://" + InetAddress.getLoopbackAddress().getHostAddress() + ":"
+        + serverSocket.getLocalPort() + "/test";
+    GssErrorSocketFactory.CREATED_SOCKETS.clear();
+
+    assertThrows(SQLException.class, () -> DriverManager.getConnection(url, properties));
+
+    assertEquals(2, GssErrorSocketFactory.CREATED_SOCKETS.size());
+    assertTrue(GssErrorSocketFactory.CREATED_SOCKETS.get(1).getKeepAlive());
+  }
+
   private PGStream openStream(Properties properties) throws Exception {
     return openStream(SocketFactory.getDefault(), properties);
   }
@@ -163,6 +185,25 @@ class PGStreamKeepAliveTest {
         serverSocket.getLocalPort());
     return new PGStream(socketFactory, hostSpec, 0,
         PGProperty.MAX_SEND_BUFFER_SIZE.getInt(properties), TcpKeepSettings.read(properties));
+  }
+
+  /**
+   * Its sockets answer the GSS encryption request with an error, then the startup message with an
+   * incomplete reply. They stay readable after the driver closes them.
+   */
+  public static class GssErrorSocketFactory extends CannedSocketFactory {
+    static final List<Socket> CREATED_SOCKETS = new ArrayList<>();
+
+    public GssErrorSocketFactory() {
+      super(new byte[]{'E'});
+    }
+
+    @Override
+    public Socket createSocket() {
+      Socket socket = super.createSocket();
+      CREATED_SOCKETS.add(socket);
+      return socket;
+    }
   }
 
   /**
