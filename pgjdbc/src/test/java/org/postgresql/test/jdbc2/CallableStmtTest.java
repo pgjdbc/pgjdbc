@@ -5,6 +5,7 @@
 
 package org.postgresql.test.jdbc2;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -30,6 +31,9 @@ import java.sql.SQLException;
 import java.sql.SQLWarning;
 import java.sql.Statement;
 import java.sql.Types;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 /**
  * CallableStatement tests.
@@ -288,9 +292,11 @@ public class CallableStmtTest extends BaseTest4 {
 
   @Test
   public void testBatchWithOutParameterIsRejected() throws SQLException {
-    // Run the batch in a transaction as well: the failure must not leave it aborted
+    // Run the batch in an open transaction as well: the failure must not leave it aborted
     for (boolean autoCommit : new boolean[]{true, false}) {
       con.setAutoCommit(autoCommit);
+      // With autocommit off, this opens the transaction
+      TestUtil.execute(con, "select 1");
       try (CallableStatement call = con.prepareCall("{ ? = call abs(?) }")) {
         call.registerOutParameter(1, Types.INTEGER);
         call.setInt(2, -1);
@@ -315,18 +321,28 @@ public class CallableStmtTest extends BaseTest4 {
 
   @Test
   public void testBatchWithOutParameterAfterExecuteIsAccepted() throws SQLException {
-    try (CallableStatement call = con.prepareCall("{ ? = call abs(?) }")) {
+    try (CallableStatement call = con.prepareCall(func + pkgName + "insertInt(?) }")) {
       call.registerOutParameter(1, Types.INTEGER);
-      call.setInt(2, -1);
+      call.setInt(2, 1);
       call.execute();
       assertEquals(1, call.getInt(1));
 
       // execute() gave the OUT parameter a value to send, so the batch check passes
-      call.setInt(2, -2);
+      call.setInt(2, 2);
       call.addBatch();
-      call.setInt(2, -3);
+      call.setInt(2, 3);
       call.addBatch();
-      assertEquals(2, call.executeBatch().length, "the number of batch results");
+      assertArrayEquals(new int[]{0, 0}, call.executeBatch(), "the update counts of the batch");
+    }
+
+    // One row from execute() and one from each call in the batch
+    try (Statement st = con.createStatement();
+         ResultSet rs = st.executeQuery("SELECT id FROM int_table ORDER BY id")) {
+      List<Integer> ids = new ArrayList<>();
+      while (rs.next()) {
+        ids.add(rs.getInt(1));
+      }
+      assertEquals(Arrays.asList(1, 2, 3), ids, "the inserted rows");
     }
   }
 
