@@ -34,23 +34,34 @@ public final class ClassUtils {
    * @param driverClassLoader the driver's own classloader
    * @param <T> the expected type
    * @return the loaded class as a subclass of the expected type
-   * @throws ClassNotFoundException if none of the classloaders can find the class
+   * @throws ClassNotFoundException if none of the classloaders can find the class. If two
+   *     classloaders throw different exception instances, a new exception reports the first
+   *     as its cause and the second as suppressed. If only one classloader fails or both throw
+   *     the same instance, that exception is rethrown unchanged.
    */
   public static <T> Class<? extends T> forName(String className, Class<T> expectedClass,
       ClassLoaderStrategy strategy, @Nullable ClassLoader driverClassLoader)
       throws ClassNotFoundException {
     ClassLoader contextClassLoader = Thread.currentThread().getContextClassLoader();
     ClassNotFoundException firstFailure = null;
+    ClassNotFoundException combinedFailure = null;
     for (ClassLoader classLoader : strategy.classLoaders(driverClassLoader, contextClassLoader)) {
       try {
         return Class.forName(className, false, classLoader).asSubclass(expectedClass);
       } catch (ClassNotFoundException e) {
         if (firstFailure == null) {
           firstFailure = e;
-        } else {
-          Throwables.addSuppressed(firstFailure, e);
+        } else if (e != firstFailure) {
+          // A classloader may reuse its exception across lookups.
+          if (combinedFailure == null) {
+            combinedFailure = new ClassNotFoundException(className, firstFailure);
+          }
+          Throwables.addSuppressed(combinedFailure, e);
         }
       }
+    }
+    if (combinedFailure != null) {
+      throw combinedFailure;
     }
     if (firstFailure != null) {
       throw firstFailure;
