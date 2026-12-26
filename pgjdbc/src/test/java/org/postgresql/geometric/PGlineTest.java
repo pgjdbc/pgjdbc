@@ -6,6 +6,8 @@
 package org.postgresql.geometric;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.postgresql.util.PSQLException;
@@ -71,5 +73,82 @@ class PGlineTest {
     assertEquals("{0.0,0.0,0.0}", new PGline(1, 1, 1, 1).getValue());
     assertEquals("{0.0,0.0,0.0}", new PGline(new PGpoint(1, 1), new PGpoint(1, 1)).getValue());
     assertEquals("{0.0,0.0,0.0}", new PGline(new PGlseg(1, 1, 1, 1)).getValue());
+  }
+
+  @Test
+  void aOneCoordinatePointInTextIsRejected() {
+    PSQLException e = assertThrows(PSQLException.class, () -> new PGline("[(2),(3,4)]"));
+    assertEquals(PSQLState.DATA_TYPE_MISMATCH.getState(), e.getSQLState());
+  }
+
+  @Test
+  void aNonNumericCoefficientIsRejected() {
+    PSQLException e = assertThrows(PSQLException.class, () -> new PGline("{1,x,0}"));
+    assertEquals(PSQLState.DATA_TYPE_MISMATCH.getState(), e.getSQLState());
+  }
+
+  @Test
+  void aNonNumericCoefficientKeepsTheNumberFormatExceptionAsTheCause() {
+    PSQLException e =
+        assertThrows(PSQLException.class, () -> new PGline("{1,x,0}"));
+    assertInstanceOf(NumberFormatException.class, e.getCause());
+  }
+
+  @Test
+  void textWithoutABraceOrABracketIsRejected() {
+    PSQLException e = assertThrows(PSQLException.class, () -> new PGline("1,-1,0"));
+    assertEquals(PSQLState.DATA_TYPE_MISMATCH.getState(), e.getSQLState());
+  }
+
+  @Test
+  void failedConversionLeavesTheLineAsItWas() throws Exception {
+    PGline line = new PGline("{1.0,-1.0,0.0}");
+    // The first coefficient parses and differs from the old one;
+    // the second fails
+    assertThrows(PSQLException.class, () -> line.setValue("{5,x,0}"));
+    // The first point parses; the second fails
+    assertThrows(PSQLException.class, () -> line.setValue("[(9,9),(x,y)]"));
+    assertThrows(PSQLException.class, () -> line.setValue("[(1,1),(1,1)]"));
+    assertEquals("{1.0,-1.0,0.0}", line.getValue());
+  }
+
+  @Test
+  void nullMakesTheLineNull() throws Exception {
+    PGline line = new PGline("{1.0,-1.0,0.0}");
+    line.setValue(null);
+    assertNull(line.getValue());
+  }
+
+  @Test
+  void failedConversionLeavesANullLineNull() throws Exception {
+    PGline line = new PGline("{1.0,-1.0,0.0}");
+    line.setValue(null);
+    assertThrows(PSQLException.class, () -> line.setValue("{5,x,0}"));
+    assertNull(line.getValue());
+  }
+
+  @Test
+  void failedPointsTextLeavesANullLineNull() throws Exception {
+    PGline line = new PGline("{1.0,-1.0,0.0}");
+    line.setValue(null);
+    // The first point parses; the second fails
+    assertThrows(PSQLException.class, () -> line.setValue("[(9,9),(x,y)]"));
+    assertNull(line.getValue());
+  }
+
+  @Test
+  void textWithoutABraceOrABracketLeavesANullLineNull() throws Exception {
+    PGline line = new PGline("{1.0,-1.0,0.0}");
+    line.setValue(null);
+    assertThrows(PSQLException.class, () -> line.setValue("1,2"));
+    assertNull(line.getValue());
+  }
+
+  @Test
+  void aValidValueReplacesANullValue() throws Exception {
+    PGline line = new PGline("{1.0,-1.0,0.0}");
+    line.setValue(null);
+    line.setValue("{2.0,-1.0,1.0}");
+    assertEquals("{2.0,-1.0,1.0}", line.getValue());
   }
 }
