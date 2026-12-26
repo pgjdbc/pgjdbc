@@ -902,10 +902,9 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
    * Sets the number of unanswered keep-alive probes after which the connection is considered
    * broken.
    * A value of {@code -1} removes the setting, so the operating system's value applies. Has no
-   * effect unless {@link #setTcpKeepAlive(boolean)} is enabled. Only takes effect on Linux and macOS
-   * from JDK 11, on AIX from JDK 21 and on Windows from JDK 22; where the JDK, the operating system
-   * or the socket from {@code socketFactory} does not support it, the driver logs a warning and
-   * connects without it. A value the operating system rejects fails the connection.
+   * effect unless {@link #setTcpKeepAlive(boolean)} is enabled. Where the JDK, the operating system or
+   * the socket from {@code socketFactory} does not support it, the driver logs a warning and connects
+   * without it. A value the operating system rejects fails the connection.
    *
    * @param value the number of unanswered keep-alive probes after which the connection is
    *     considered broken, or {@code -1} to remove the setting
@@ -926,10 +925,9 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
   /**
    * Sets the idle time in seconds before the first keep-alive probe.
    * A value of {@code -1} removes the setting, so the operating system's value applies. Has no
-   * effect unless {@link #setTcpKeepAlive(boolean)} is enabled. Only takes effect on Linux and macOS
-   * from JDK 11, on AIX from JDK 21 and on Windows from JDK 22; where the JDK, the operating system
-   * or the socket from {@code socketFactory} does not support it, the driver logs a warning and
-   * connects without it. A value the operating system rejects fails the connection.
+   * effect unless {@link #setTcpKeepAlive(boolean)} is enabled. Where the JDK, the operating system or
+   * the socket from {@code socketFactory} does not support it, the driver logs a warning and connects
+   * without it. A value the operating system rejects fails the connection.
    *
    * @param value the idle time in seconds before the first keep-alive probe, or {@code -1} to
    *     remove the setting
@@ -951,10 +949,9 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
   /**
    * Sets the time in seconds between keep-alive probes.
    * A value of {@code -1} removes the setting, so the operating system's value applies. Has no
-   * effect unless {@link #setTcpKeepAlive(boolean)} is enabled. Only takes effect on Linux and macOS
-   * from JDK 11, on AIX from JDK 21 and on Windows from JDK 22; where the JDK, the operating system
-   * or the socket from {@code socketFactory} does not support it, the driver logs a warning and
-   * connects without it. A value the operating system rejects fails the connection.
+   * effect unless {@link #setTcpKeepAlive(boolean)} is enabled. Where the JDK, the operating system or
+   * the socket from {@code socketFactory} does not support it, the driver logs a warning and connects
+   * without it. A value the operating system rejects fails the connection.
    *
    * @param value the time in seconds between keep-alive probes, or {@code -1} to remove the
    *     setting
