@@ -8,6 +8,7 @@ package org.postgresql.core;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.Socket;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.net.SocketFactory;
 
@@ -17,8 +18,11 @@ import javax.net.SocketFactory;
  */
 public class SocketRejectingOptionsFactory extends SocketFactory {
 
+  static final AtomicInteger CREATED_SOCKET_COUNT = new AtomicInteger();
+
   @Override
   public Socket createSocket() {
+    CREATED_SOCKET_COUNT.incrementAndGet();
     return new SocketRejectingOptions();
   }
 

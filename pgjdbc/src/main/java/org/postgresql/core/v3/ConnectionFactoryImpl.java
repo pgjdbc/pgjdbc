@@ -399,6 +399,9 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
           } else {
             throw e;
           }
+        } catch (TcpKeepSettings.ValueRejectedException e) {
+          // The operating system would reject the value on the SSL connection too
+          throw e;
         } catch (IOException e) {
           if (sslMode == SslMode.PREFER && e instanceof SocketTimeoutException) {
             // SSL negotiation timed out (server didn't respond to SSLRequest).
@@ -440,6 +443,7 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
         // And we're done.
         return queryExecutor;
       } catch (TcpKeepSettings.ValueRejectedException e) {
+        // newStream is always null here: tryConnect closes its own stream before it rethrows
         throw new PSQLException(castNonNull(e.getMessage()), PSQLState.INVALID_PARAMETER_VALUE,
             e.getCause());
       } catch (ConnectException cex) {

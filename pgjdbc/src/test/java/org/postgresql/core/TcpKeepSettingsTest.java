@@ -114,10 +114,7 @@ class TcpKeepSettingsTest {
     PGProperty.TCP_KEEP_ALIVE.set(properties, true);
     optionOracle.getProperty().set(properties, 60000);
     PGProperty.SOCKET_FACTORY.set(properties, SocketRejectingOptionsFactory.class.getName());
-    // The sockets of this factory accept any address, so nothing needs to listen on this one. It is
-    // random so that no other test has reported its status, and an IP address to need no name lookup
-    String host = "127." + new Random().ints(3, 1, 255).mapToObj(String::valueOf)
-        .collect(Collectors.joining("."));
+    String host = buildRandomHost();
     String url = "jdbc:postgresql://" + host + "/test";
 
     SQLException e = assertThrows(SQLException.class,
@@ -129,6 +126,28 @@ class TcpKeepSettingsTest {
     Field hostStatusMap = GlobalHostStatusTracker.class.getDeclaredField("hostStatusMap");
     hostStatusMap.setAccessible(true);
     assertFalse(((Map<?, ?>) hostStatusMap.get(null)).containsKey(new HostSpec(host, 5432)));
+  }
+
+  @Test
+  void aProbeOptionTheOperatingSystemRejectsIsNotTriedAgainWithSsl() throws Exception {
+    try (Socket socket = new SocketRejectingOptions()) {
+      assumeTrue(TcpKeepProbeOptionOracle.TCP_KEEPIDLE.isSupportedBy(socket),
+          "the JDK or the operating system does not support TCP_KEEPIDLE");
+    }
+    Properties properties = new Properties();
+    PGProperty.TCP_KEEP_ALIVE.set(properties, true);
+    PGProperty.TCP_KEEP_ALIVE_IDLE.set(properties, 60000);
+    PGProperty.SSL_MODE.set(properties, "allow");
+    PGProperty.SOCKET_FACTORY.set(properties, SocketRejectingOptionsFactory.class.getName());
+    String url = "jdbc:postgresql://" + buildRandomHost() + "/test";
+    int previouslyCreatedSocketCount = SocketRejectingOptionsFactory.CREATED_SOCKET_COUNT.get();
+
+    SQLException e = assertThrows(SQLException.class,
+        () -> DriverManager.getConnection(url, properties));
+
+    assertEquals(PSQLState.INVALID_PARAMETER_VALUE.getState(), e.getSQLState());
+    assertEquals(1,
+        SocketRejectingOptionsFactory.CREATED_SOCKET_COUNT.get() - previouslyCreatedSocketCount);
   }
 
   @ParameterizedTest
@@ -221,6 +240,16 @@ class TcpKeepSettingsTest {
     assertEquals(PSQLState.INVALID_PARAMETER_VALUE.getState(), e.getSQLState());
     assertEquals(GT.tr("{0} parameter value must be an integer but was: {1}",
         probeOption.getName(), "ten"), e.getMessage());
+  }
+
+  /**
+   * The sockets of {@link SocketRejectingOptionsFactory} accept any address, so nothing needs to
+   * listen on this one. It is random so that no other test has reported its status, and an IP
+   * address to need no name lookup.
+   */
+  private static String buildRandomHost() {
+    return "127." + new Random().ints(3, 1, 255).mapToObj(String::valueOf)
+        .collect(Collectors.joining("."));
   }
 
   private static List<LogRecord> applyRecordingLogs(TcpKeepSettings settings, Socket socket)
