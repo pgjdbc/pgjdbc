@@ -445,7 +445,7 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
         // And we're done.
         return queryExecutor;
       } catch (TcpKeepSettings.ValueRejectedException e) {
-        // newStream is always null here: tryConnect closes its own stream before it rethrows
+        // newStream is always null here: tryConnect leaves no open socket when it throws
         throw new PSQLException(castNonNull(e.getMessage()), PSQLState.INVALID_PARAMETER_VALUE,
             e.getCause());
       } catch (ConnectException cex) {

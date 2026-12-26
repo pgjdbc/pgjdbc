@@ -14,7 +14,7 @@ interface ExtendedSocketIntOption {
 
   /**
    * @param value the value to set
-   * @throws IOException if the operating system rejects the value
+   * @throws IOException if the operating system rejects the value, or the socket cannot take it
    * @throws UnsupportedOperationException if the socket does not support the option after all
    */
   void setValue(int value) throws IOException;

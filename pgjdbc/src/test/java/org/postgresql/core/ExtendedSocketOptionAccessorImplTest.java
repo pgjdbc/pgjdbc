@@ -78,7 +78,7 @@ class ExtendedSocketOptionAccessorImplTest {
       createIntegerSocketOption = ExtendedSocketOptionAccessorImpl.class
           .getDeclaredMethod("createIntegerSocketOption", String.class);
     } catch (NoSuchMethodException e) {
-      assumeTrue(false, "the Java 8 implementation looks no option up");
+      assumeTrue(false, "the implementation used before Java 11 looks no option up");
       return;
     }
     createIntegerSocketOption.setAccessible(true);
