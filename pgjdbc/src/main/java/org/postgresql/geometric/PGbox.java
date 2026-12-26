@@ -69,7 +69,8 @@ public class PGbox extends PGobject implements PGBinaryObject, Serializable, Clo
    * subclasses.
    *
    * @param value a string representation of the value of the object
-   * @throws SQLException thrown if value is invalid for this type
+   * @throws SQLException thrown if value is invalid for this type; the box keeps its previous
+   *     value
    */
   @Override
   public void setValue(@Nullable String value) throws SQLException {

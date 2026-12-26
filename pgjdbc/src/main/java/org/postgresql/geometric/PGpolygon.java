@@ -51,7 +51,7 @@ public class PGpolygon extends PGobject implements Serializable, Cloneable {
 
   /**
    * @param s Definition of the polygon in PostgreSQL's syntax
-   * @throws SQLException on conversion failure
+   * @throws SQLException on conversion failure; the polygon keeps its previous value
    */
   @Override
   public void setValue(@Nullable String s) throws SQLException {

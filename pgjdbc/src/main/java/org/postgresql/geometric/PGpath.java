@@ -59,7 +59,7 @@ public class PGpath extends PGobject implements Serializable, Cloneable {
 
   /**
    * @param s Definition of the path in PostgreSQL's syntax
-   * @throws SQLException on conversion failure
+   * @throws SQLException on conversion failure; the path keeps its previous value
    */
   @Override
   public void setValue(@Nullable String s) throws SQLException {

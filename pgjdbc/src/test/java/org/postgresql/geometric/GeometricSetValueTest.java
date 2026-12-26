@@ -53,6 +53,29 @@ class GeometricSetValueTest {
         () -> assertEquals(copy, object, "the object after a failed setValue"));
   }
 
+  static Stream<Arguments> validValues() throws SQLException {
+    return Stream.of(
+        Arguments.of(new PGbox("(3,4),(1,2)"), "(7,8),(5,6)", "(7.0,8.0),(5.0,6.0)"),
+        Arguments.of(new PGlseg("[(1,2),(3,4)]"), "[(5,6),(7,8)]", "[(5.0,6.0),(7.0,8.0)]"),
+        Arguments.of(new PGcircle("<(1,2),3>"), "<(4,5),6>", "<(4.0,5.0),6.0>"),
+        // The new path is closed instead of open, the other way around, or has more points
+        Arguments.of(new PGpath("[(1,2),(3,4)]"), "((5,6),(7,8))", "((5.0,6.0),(7.0,8.0))"),
+        Arguments.of(new PGpath("((1,2),(3,4))"), "[(5,6),(7,8)]", "[(5.0,6.0),(7.0,8.0)]"),
+        Arguments.of(new PGpath("[(1,2),(3,4)]"), "[(5,6),(7,8),(9,10)]",
+            "[(5.0,6.0),(7.0,8.0),(9.0,10.0)]"),
+        Arguments.of(new PGpolygon("((1,2),(3,4))"), "((5,6),(7,8),(9,10))",
+            "((5.0,6.0),(7.0,8.0),(9.0,10.0))"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("validValues")
+  void setValueReplacesPreviousValue(PGobject object, String valid, String expected)
+      throws SQLException {
+    object.setValue(valid);
+
+    assertEquals(expected, object.getValue(), "getValue() after setValue");
+  }
+
   @Test
   void polygonKeepsItsArrayWhenTheNumberOfPointsIsTheSame() throws SQLException {
     PGpolygon polygon = new PGpolygon("((1,2),(3,4))");

@@ -68,7 +68,7 @@ public class PGcircle extends PGobject implements Serializable, Cloneable {
 
   /**
    * @param s definition of the circle in PostgreSQL's syntax.
-   * @throws SQLException on conversion failure
+   * @throws SQLException on conversion failure; the circle keeps its previous value
    */
   @Override
   public void setValue(@Nullable String s) throws SQLException {

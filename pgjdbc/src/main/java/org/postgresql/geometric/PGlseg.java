@@ -63,7 +63,7 @@ public class PGlseg extends PGobject implements Serializable, Cloneable {
 
   /**
    * @param s Definition of the line segment in PostgreSQL's syntax
-   * @throws SQLException on conversion failure
+   * @throws SQLException on conversion failure; the line segment keeps its previous value
    */
   @Override
   public void setValue(@Nullable String s) throws SQLException {
