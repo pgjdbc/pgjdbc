@@ -194,13 +194,13 @@ class TcpKeepSettingsTest {
   @ParameterizedTest
   @CsvSource({
       "TCP_KEEP_ALIVE_COUNT, 0",
-      "TCP_KEEP_ALIVE_COUNT, -30",
+      "TCP_KEEP_ALIVE_COUNT, -1000",
       "TCP_KEEP_ALIVE_IDLE, 0",
       "TCP_KEEP_ALIVE_IDLE, -30",
       "TCP_KEEP_ALIVE_INTERVAL, 0",
       "TCP_KEEP_ALIVE_INTERVAL, -30",
   })
-  void aProbeOptionThatIsNotPositiveIsRejected(PGProperty probeOption, int value) {
+  void aProbeOptionThatIsNotPositiveIsRejected(PGProperty probeOption, String value) {
     Properties properties = new Properties();
     PGProperty.TCP_KEEP_ALIVE.set(properties, true);
     probeOption.set(properties, value);

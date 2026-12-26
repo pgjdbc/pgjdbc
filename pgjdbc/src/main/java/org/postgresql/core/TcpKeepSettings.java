@@ -65,7 +65,7 @@ public final class TcpKeepSettings {
       return value;
     }
     throw new PSQLException(GT.tr("{0} parameter value must be a positive integer but was: {1}",
-        property.getName(), value), PSQLState.INVALID_PARAMETER_VALUE);
+        property.getName(), String.valueOf(value)), PSQLState.INVALID_PARAMETER_VALUE);
   }
 
   /**
