@@ -125,11 +125,21 @@ class SimpleQuery implements Query {
     return nativeQuery.nativeSql;
   }
 
-  void setStatementName(String statementName, short deallocateEpoch) {
+  SearchPathEffect getSearchPathEffect() {
+    SearchPathEffect effect = searchPathEffect;
+    if (effect == null) {
+      effect = SearchPathEffect.of(nativeQuery);
+      searchPathEffect = effect;
+    }
+    return effect;
+  }
+
+  void setStatementName(String statementName, short deallocateEpoch, int searchPathId) {
     assert statementName != null : "statement name should not be null";
     this.statementName = statementName;
     this.encodedStatementName = statementName.getBytes(StandardCharsets.UTF_8);
     this.deallocateEpoch = deallocateEpoch;
+    this.searchPathId = searchPathId;
   }
 
   void setPrepareTypes(int[] paramTypes) {
@@ -162,11 +172,12 @@ class SimpleQuery implements Query {
     return statementName;
   }
 
-  boolean isPreparedFor(int[] paramTypes, short deallocateEpoch) {
+  boolean isPreparedFor(int[] paramTypes, short deallocateEpoch, int searchPathId) {
     if (statementName == null || preparedTypes == null) {
       return false; // Not prepared.
     }
-    if (this.deallocateEpoch != deallocateEpoch) {
+    if (this.deallocateEpoch != deallocateEpoch || this.searchPathId != searchPathId
+        || searchPathId == SearchPathTracker.UNKNOWN_PATH) {
       return false;
     }
 
@@ -382,6 +393,11 @@ class SimpleQuery implements Query {
   private int @Nullable [] preparedTypes;
   private @Nullable BitSet unspecifiedParams;
   private short deallocateEpoch;
+  /**
+   * The {@code search_path} the statement was prepared under, see {@link SearchPathTracker}.
+   */
+  private int searchPathId;
+  private @Nullable SearchPathEffect searchPathEffect;
 
   private @Nullable Integer cachedMaxResultRowSize;
 
