@@ -116,8 +116,31 @@ public final class TcpKeepSettings {
       // JDK-8213418, it returns a set cached for every socket in the JVM
       logUnsupportedOption(property, socket);
     } catch (SocketException e) {
+      if (!isRejectedByTheOperatingSystem(optionFinder, value)) {
+        logUnsupportedOption(property, socket);
+        return;
+      }
       throw new ValueRejectedException(GT.tr("The operating system rejected {0}={1}: {2}",
           property.getName(), String.valueOf(value), e.getMessage()), e);
+    }
+  }
+
+  /**
+   * Tells a value the operating system rejects from a socket that cannot take the option, such as
+   * one that is not a TCP socket or is already closed: both throw a {@link SocketException}. Only
+   * the former also fails on a new TCP socket.
+   */
+  private static boolean isRejectedByTheOperatingSystem(
+      Function<Socket, @Nullable ExtendedSocketIntOption> optionFinder, int value)
+      throws IOException {
+    try (Socket tcpSocket = new Socket()) {
+      ExtendedSocketIntOption option = optionFinder.apply(tcpSocket);
+      if (option != null) {
+        option.setValue(value);
+      }
+      return false;
+    } catch (SocketException e) {
+      return true;
     }
   }
 

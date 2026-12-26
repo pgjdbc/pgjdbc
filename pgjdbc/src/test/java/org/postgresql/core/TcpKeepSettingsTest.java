@@ -32,6 +32,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.net.Socket;
 import java.net.SocketOption;
 import java.sql.DriverManager;
@@ -102,17 +103,37 @@ class TcpKeepSettingsTest {
     }
   }
 
+  @Test
+  void probeOptionsOnlyTheSocketRejectsAreIgnoredWithAWarning() throws Exception {
+    Properties properties = new Properties();
+    PGProperty.TCP_KEEP_ALIVE.set(properties, true);
+    PGProperty.TCP_KEEP_ALIVE_COUNT.set(properties, 60);
+    PGProperty.TCP_KEEP_ALIVE_IDLE.set(properties, 700);
+    PGProperty.TCP_KEEP_ALIVE_INTERVAL.set(properties, 1200);
+    TcpKeepSettings settings = TcpKeepSettings.read(properties);
+    String reason = SocketRejectingOptions.class.getName() + " does not support it on Java "
+        + System.getProperty("java.version") + " on " + System.getProperty("os.name");
+
+    try (Socket socket = new SocketRejectingOptions()) {
+      List<LogRecord> records = applyRecordingLogs(settings, socket);
+
+      assertTrue(socket.getKeepAlive());
+      assertEquals(Arrays.asList(
+          "Ignoring tcpKeepAliveCount: " + reason,
+          "Ignoring tcpKeepAliveIdle: " + reason,
+          "Ignoring tcpKeepAliveInterval: " + reason), formatMessages(records));
+      assertEquals(Arrays.asList(Level.WARNING, Level.WARNING, Level.WARNING), extractLevels(records));
+    }
+  }
+
   @ParameterizedTest
   @EnumSource(TcpKeepProbeOptionOracle.class)
   void aProbeOptionTheOperatingSystemRejectsFailsTheConnectionWithoutBlamingTheHost(
       TcpKeepProbeOptionOracle optionOracle) throws Exception {
-    try (Socket socket = new SocketRejectingOptions()) {
-      assumeTrue(optionOracle.isSupportedBy(socket),
-          "the JDK or the operating system does not support " + optionOracle);
-    }
+    assumeTheOperatingSystemRejectsTheLargestValue(optionOracle);
     Properties properties = new Properties();
     PGProperty.TCP_KEEP_ALIVE.set(properties, true);
-    optionOracle.getProperty().set(properties, 60000);
+    optionOracle.getProperty().set(properties, Integer.MAX_VALUE);
     PGProperty.SOCKET_FACTORY.set(properties, SocketRejectingOptionsFactory.class.getName());
     String host = buildRandomHost();
     String url = "jdbc:postgresql://" + host + "/test";
@@ -122,7 +143,7 @@ class TcpKeepSettingsTest {
 
     assertEquals(PSQLState.INVALID_PARAMETER_VALUE.getState(), e.getSQLState());
     assertEquals(GT.tr("The operating system rejected {0}={1}: {2}",
-        optionOracle.getProperty().getName(), "60000", "Invalid argument"), e.getMessage());
+        optionOracle.getProperty().getName(), "2147483647", "Invalid argument"), e.getMessage());
     Field hostStatusMap = GlobalHostStatusTracker.class.getDeclaredField("hostStatusMap");
     hostStatusMap.setAccessible(true);
     assertFalse(((Map<?, ?>) hostStatusMap.get(null)).containsKey(new HostSpec(host, 5432)));
@@ -130,13 +151,10 @@ class TcpKeepSettingsTest {
 
   @Test
   void aProbeOptionTheOperatingSystemRejectsIsNotTriedAgainWithSsl() throws Exception {
-    try (Socket socket = new SocketRejectingOptions()) {
-      assumeTrue(TcpKeepProbeOptionOracle.TCP_KEEPIDLE.isSupportedBy(socket),
-          "the JDK or the operating system does not support TCP_KEEPIDLE");
-    }
+    assumeTheOperatingSystemRejectsTheLargestValue(TcpKeepProbeOptionOracle.TCP_KEEPIDLE);
     Properties properties = new Properties();
     PGProperty.TCP_KEEP_ALIVE.set(properties, true);
-    PGProperty.TCP_KEEP_ALIVE_IDLE.set(properties, 60000);
+    PGProperty.TCP_KEEP_ALIVE_IDLE.set(properties, Integer.MAX_VALUE);
     PGProperty.SSL_MODE.set(properties, "allow");
     PGProperty.SOCKET_FACTORY.set(properties, SocketRejectingOptionsFactory.class.getName());
     String url = "jdbc:postgresql://" + buildRandomHost() + "/test";
@@ -240,6 +258,20 @@ class TcpKeepSettingsTest {
     assertEquals(PSQLState.INVALID_PARAMETER_VALUE.getState(), e.getSQLState());
     assertEquals(GT.tr("{0} parameter value must be an integer but was: {1}",
         probeOption.getName(), "ten"), e.getMessage());
+  }
+
+  private static void assumeTheOperatingSystemRejectsTheLargestValue(
+      TcpKeepProbeOptionOracle optionOracle) throws Exception {
+    try (Socket socket = new Socket()) {
+      assumeTrue(optionOracle.isSupportedBy(socket),
+          "the JDK or the operating system does not support " + optionOracle);
+      try {
+        optionOracle.setValue(socket, Integer.MAX_VALUE);
+      } catch (InvocationTargetException e) {
+        return;
+      }
+      assumeTrue(false, "the operating system accepts any value for " + optionOracle);
+    }
   }
 
   /**
