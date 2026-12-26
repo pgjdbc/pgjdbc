@@ -212,6 +212,13 @@ class CompositeParameterList implements V3ParameterList {
   }
 
   @Override
+  public void checkBatchOutParameters() throws SQLException {
+    for (SimpleParameterList subparam : subparams) {
+      subparam.checkBatchOutParameters();
+    }
+  }
+
+  @Override
   public void convertFunctionOutParameters() {
     for (SimpleParameterList subparam : subparams) {
       subparam.convertFunctionOutParameters();

@@ -5,15 +5,18 @@
 
 package org.postgresql.test.jdbc2;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import org.postgresql.test.TestUtil;
+import org.postgresql.util.PSQLState;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -28,6 +31,9 @@ import java.sql.SQLException;
 import java.sql.SQLWarning;
 import java.sql.Statement;
 import java.sql.Types;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 /**
  * CallableStatement tests.
@@ -281,6 +287,62 @@ public class CallableStmtTest extends BaseTest4 {
       fail("Bad statement (" + sql + ") was not caught.");
 
     } catch (SQLException e) {
+    }
+  }
+
+  @Test
+  public void testBatchWithOutParameterIsRejected() throws SQLException {
+    // Run the batch in an open transaction as well: the failure must not leave it aborted
+    for (boolean autoCommit : new boolean[]{true, false}) {
+      con.setAutoCommit(autoCommit);
+      // With autocommit off, this opens the transaction
+      TestUtil.execute(con, "select 1");
+      try (CallableStatement call = con.prepareCall("{ ? = call abs(?) }")) {
+        call.registerOutParameter(1, Types.INTEGER);
+        call.setInt(2, -1);
+        call.addBatch();
+        call.setInt(2, -2);
+        call.addBatch();
+        SQLException e = assertThrows(SQLException.class, call::executeBatch);
+        assertEquals(PSQLState.INVALID_PARAMETER_VALUE.getState(), e.getSQLState());
+
+        assertFalse(con.isClosed(), "the connection should stay open");
+        // The statement can still be used without a batch
+        call.setInt(2, -3);
+        call.execute();
+        assertEquals(3, call.getInt(1));
+      }
+      try (Statement st = con.createStatement(); ResultSet rs = st.executeQuery("select 42")) {
+        assertTrue(rs.next());
+        assertEquals(42, rs.getInt(1));
+      }
+    }
+  }
+
+  @Test
+  public void testBatchWithOutParameterAfterExecuteIsAccepted() throws SQLException {
+    try (CallableStatement call = con.prepareCall(func + pkgName + "insertInt(?) }")) {
+      call.registerOutParameter(1, Types.INTEGER);
+      call.setInt(2, 1);
+      call.execute();
+      assertEquals(1, call.getInt(1));
+
+      // execute() gave the OUT parameter a value to send, so the batch check passes
+      call.setInt(2, 2);
+      call.addBatch();
+      call.setInt(2, 3);
+      call.addBatch();
+      assertArrayEquals(new int[]{0, 0}, call.executeBatch(), "the update counts of the batch");
+    }
+
+    // One row from execute() and one from each call in the batch
+    try (Statement st = con.createStatement();
+         ResultSet rs = st.executeQuery("SELECT id FROM int_table ORDER BY id")) {
+      List<Integer> ids = new ArrayList<>();
+      while (rs.next()) {
+        ids.add(rs.getInt(1));
+      }
+      assertEquals(Arrays.asList(1, 2, 3), ids, "the inserted rows");
     }
   }
 
