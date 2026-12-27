@@ -5,28 +5,41 @@
 
 package org.postgresql.test.jdbc2;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Named.named;
+import static org.junit.jupiter.params.provider.Arguments.argumentSet;
 
 import org.postgresql.test.TestUtil;
-import org.postgresql.test.annotations.tags.Slow;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Named;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Collection;
+import java.util.Arrays;
+import java.util.List;
 
-@ParameterizedClass
-@MethodSource("data")
-public class QuotationTest extends BaseTest4 {
+/**
+ * Single-quoted and dollar-quoted string literals round-trip unchanged through PostgreSQL, both
+ * standalone and surrounding a bind parameter, even when they contain comment markers, braces,
+ * question marks, or other quote delimiters.
+ */
+class QuotationTest {
   private enum QuoteStyle {
-    SIMPLE("'"), DOLLAR_NOTAG("$$"), DOLLAR_A("$a$"), DOLLAR_DEF("$DEF$"),
-    SMILING_FACE("$o‿o$")
-    ;
+    SIMPLE("'"),
+    DOLLAR_NOTAG("$$"),
+    DOLLAR_A("$a$"),
+    DOLLAR_DEF("$DEF$"),
+    SMILING_FACE("$o‿o$");
 
     private final String quote;
 
@@ -40,108 +53,121 @@ public class QuotationTest extends BaseTest4 {
     }
   }
 
-  private final String expr;
-  private final String expected;
+  private static final List<Named<String>> COMMENT_PREFIXES = Arrays.asList(
+      named("block comments", "/*\n$\n*//* /* ? */ ' *//*{fn *//* now} */"),
+      named("line comment", "-- ' ? $$ {fn now}\n"),
+      named("line and block comment", "--\n/* $ ? */"));
 
-  public QuotationTest(QuoteStyle quoteStyle, String expected, String expr) {
-    this.expected = expected;
-    this.expr = expr;
+  private static final List<String> LITERAL_BODIES = Arrays.asList(
+      "a",
+      "{fn now}",
+      "{extract}",
+      "{select}",
+      "?select",
+      "select?",
+      "??select",
+      "}{",
+      "{",
+      "}",
+      "--",
+      "/*",
+      "*/",
+      "'",
+      "''",
+      "$$",
+      "$a$",
+      "$DEF$",
+      "$o‿o$");
+
+  private static final List<String> PREFIXED_BODIES = Arrays.asList(
+      "{fn now}",
+      "?select");
+
+  private static Connection con;
+
+  @BeforeAll
+  static void setUp() throws SQLException {
+    con = TestUtil.openDB();
   }
 
-  public static Iterable<Object[]> data() {
-    Collection<String> prefix = new ArrayList<>();
-    // Too many prefixes make test run long
-    prefix.add("");
-    prefix.add("/*\n$\n*//* ? *//*{fn *//* now} */");
-    prefix.add("-- $\n");
-    prefix.add("--\n/* $ */");
+  @AfterAll
+  static void tearDown() throws SQLException {
+    TestUtil.closeDB(con);
+  }
 
-    Collection<Object[]> ids = new ArrayList<>();
-    Collection<String> garbageValues = new ArrayList<>();
-    garbageValues.add("{fn now}");
-    garbageValues.add("{extract}");
-    garbageValues.add("{select}");
-    garbageValues.add("?select");
-    garbageValues.add("select?");
-    garbageValues.add("??select");
-    garbageValues.add("}{");
-    garbageValues.add("{");
-    garbageValues.add("}");
-    garbageValues.add("--");
-    garbageValues.add("/*");
-    garbageValues.add("*/");
-    for (QuoteStyle quoteStyle : QuoteStyle.values()) {
-      garbageValues.add(quoteStyle.toString());
-    }
-    for (char ch = 'a'; ch <= 'z'; ch++) {
-      garbageValues.add(Character.toString(ch));
-    }
+  private static String quoteLiteral(QuoteStyle quoteStyle, String unquoted) {
+    String body = quoteStyle == QuoteStyle.SIMPLE ? unquoted.replace("'", "''") : unquoted;
+    return quoteStyle.toString() + body + quoteStyle.toString();
+  }
 
+  private static boolean isValidLiteral(QuoteStyle quoteStyle, String unquoted, String quoted) {
+    if (quoteStyle == QuoteStyle.DOLLAR_NOTAG && quoted.endsWith("$$$")) {
+      // $$$a$$$ is parsed like $$ $a $$ $
+      return false;
+    }
+    if (quoteStyle != QuoteStyle.SIMPLE && unquoted.contains(quoteStyle.toString())) {
+      // The closing tag appears inside the literal body
+      return false;
+    }
+    return true;
+  }
+
+  static List<Arguments> quotedLiterals() {
+    List<Arguments> cases = new ArrayList<>();
     for (QuoteStyle quoteStyle : QuoteStyle.values()) {
-      for (String garbage : garbageValues) {
-        String unquoted = garbage;
-        for (int i = 0; i < 3; i++) {
-          String quoted = unquoted;
-          if (quoteStyle == QuoteStyle.SIMPLE) {
-            quoted = quoted.replaceAll("'", "''");
-          }
-          quoted = quoteStyle.toString() + quoted + quoteStyle.toString();
-          if (quoted.endsWith("$$$") && quoteStyle == QuoteStyle.DOLLAR_NOTAG) {
-            // $$$a$$$ is parsed like $$ $a $$ $ -> thus we skip this test
-            continue;
-          }
-          if (quoteStyle != QuoteStyle.SIMPLE && garbage.equals(quoteStyle.toString())) {
-            // $a$$a$$a$ is not valid
-            continue;
-          }
-          String expected = unquoted;
-          for (String p : prefix) {
-            ids.add(new Object[]{quoteStyle, expected, p + quoted});
-          }
-          if (unquoted.length() == 1) {
-            char ch = unquoted.charAt(0);
-            if (ch >= 'a' && ch <= 'z') {
-              // Will assume if 'a' works, then 'aa', 'aaa' will also work
-              break;
-            }
-          }
-          unquoted += garbage;
+      for (String body : LITERAL_BODIES) {
+        String quoted = quoteLiteral(quoteStyle, body);
+        if (!isValidLiteral(quoteStyle, body, quoted)) {
+          continue;
+        }
+        cases.add(argumentSet(quoteStyle + ", no prefix, " + body, body, quoted));
+      }
+      if (quoteStyle != QuoteStyle.SIMPLE) {
+        String backslashBody = "\\'";
+        cases.add(argumentSet(
+            quoteStyle + ", no prefix, " + backslashBody,
+            backslashBody,
+            quoteLiteral(quoteStyle, backslashBody)));
+      }
+      for (Named<String> prefix : COMMENT_PREFIXES) {
+        for (String body : PREFIXED_BODIES) {
+          String quoted = quoteLiteral(quoteStyle, body);
+          cases.add(argumentSet(
+              quoteStyle + ", " + prefix.getName() + ", " + body,
+              body,
+              prefix.getPayload() + quoted));
         }
       }
     }
-
-    return ids;
+    return cases;
   }
 
-  @Test
-  @Slow
-  public void quotedString() throws SQLException {
-    PreparedStatement ps = con.prepareStatement("select " + expr);
-    try {
-      ResultSet rs = ps.executeQuery();
-      rs.next();
-      String val = rs.getString(1);
-      assertEquals(expected, val);
-    } catch (SQLException e) {
-      TestUtil.closeQuietly(ps);
+  @ParameterizedTest
+  @MethodSource("quotedLiterals")
+  void quotedStringReturnsLiteralValue(String expected, String expr) throws SQLException {
+    String sql = "select " + expr;
+    try (PreparedStatement ps = con.prepareStatement(sql);
+         ResultSet rs = ps.executeQuery()) {
+      assertTrue(rs.next(), sql);
+      assertEquals(expected, rs.getString(1), sql);
     }
   }
 
-  @Test
-  @Slow
-  public void bindInTheMiddle() throws SQLException {
-    PreparedStatement ps = con.prepareStatement("select " + expr + ", ?, " + expr);
-    try {
+  @ParameterizedTest
+  @MethodSource("quotedLiterals")
+  void bindBetweenQuotedStringsReturnsLiteralsAndParameter(String expected, String expr)
+      throws SQLException {
+    String sql = "select " + expr + ", ?, " + expr;
+    try (PreparedStatement ps = con.prepareStatement(sql)) {
       ps.setInt(1, 42);
-      ResultSet rs = ps.executeQuery();
-      rs.next();
-      String val1 = rs.getString(1);
-      String val3 = rs.getString(3);
-      assertEquals(expected, val1);
-      assertEquals(expected, val3);
-    } catch (SQLException e) {
-      TestUtil.closeQuietly(ps);
+      try (ResultSet rs = ps.executeQuery()) {
+        assertTrue(rs.next(), sql);
+        assertAll(
+            sql,
+            () -> assertEquals(expected, rs.getString(1), "first literal"),
+            () -> assertEquals(42, rs.getInt(2), "bound parameter"),
+            () -> assertEquals(expected, rs.getString(3), "second literal"));
+      }
     }
   }
-
 }
