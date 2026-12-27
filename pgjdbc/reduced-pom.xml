@@ -176,8 +176,8 @@
                                 </configuration>
                             </execution>
                             <!--
-                              On Java 11+ additionally compile the java.lang.ref.Cleaner-based
-                              implementation from src/main/java11 into META-INF/versions/11, so the
+                              On Java 11+ additionally compile the Java 11+ variants of classes
+                              from src/main/java11 into META-INF/versions/11, so the
                               resulting jar is a multi-release jar. multiReleaseOutput places the
                               classes under META-INF/versions/11; the Multi-Release: true manifest
                               entry comes from src/main/resources/META-INF/MANIFEST.MF.
@@ -197,6 +197,20 @@
                                 </configuration>
                             </execution>
                         </executions>
+                    </plugin>
+                    <plugin>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <!--
+                              Tests run from the classes directory, not from the jar, so the JVM ignores
+                              META-INF/versions/11 there. Put those classes first on the classpath, ahead
+                              of the Java 8 classes they replace.
+                              -->
+                            <classesDirectory>${project.build.outputDirectory}/META-INF/versions/11</classesDirectory>
+                            <additionalClasspathElements>
+                                <additionalClasspathElement>${project.build.outputDirectory}</additionalClasspathElement>
+                            </additionalClasspathElements>
+                        </configuration>
                     </plugin>
                 </plugins>
             </build>

@@ -324,7 +324,18 @@ Cancel command is sent out of band over its own connection, so cancel message ca
 The timeout is specified in seconds.
 
 * **`tcpKeepAlive (`*boolean*`)`** *Default `false`*\
-Enable or disable TCP keep-alive probe.
+Enable or disable TCP keep-alive probe. With the operating system's defaults, the first probe goes out only after the connection has been idle for about two hours. With `tcpKeepAliveIdle`, `tcpKeepAliveInterval` and `tcpKeepAliveCount`, keep-alive finds a broken connection sooner, but only while the connection is idle. While data the driver sent waits for an acknowledgment, TCP retransmits that data in place of sending probes. To limit the wait after a query is sent, set `socketTimeout`, which also closes the connection when a query runs longer than that. The three options have no effect unless `tcpKeepAlive` is `true`.
+They take effect on Linux and macOS from JDK 11, on AIX from JDK 21, and on Windows from JDK 22 or from the 17.0.10 and 21.0.2 updates. A runtime image built with `jlink` also needs the `jdk.net` module. If you repackage the driver into another jar, keep `META-INF/versions` and set `Multi-Release: true` in its manifest. Where the JDK, the operating system or the socket from `socketFactory` does not support an option, the driver connects without it and logs the warning `Ignoring <property>: the driver cannot set it on <socket class> on Java <version> on <operating system>`. Where the socket from `socketFactory` rejects a value that an ordinary TCP socket accepts, the driver also connects without it and logs the warning `Ignoring <property>=<value>: <socket class> rejected it: <reason>`. The driver logs each of these messages at `WARNING` the first time for each property and socket class, and at `FINE` after that.
+With `tcpKeepAlive=true`, a zero or negative value fails the connection with `<property> parameter value must be a positive integer but was: <value>`, and a value the operating system rejects with `The operating system rejected <property>=<value>: <reason>`. Linux accepts 1 to 32767 seconds for `tcpKeepAliveIdle` and `tcpKeepAliveInterval`, and 1 to 127 for `tcpKeepAliveCount`.
+
+* **`tcpKeepAliveCount (`*int*`)`** *Default `null`*\
+The number of unanswered keep-alive probes after which the connection is considered broken. When unset, the operating system's value applies. Requires `tcpKeepAlive=true`; see `tcpKeepAlive` for platform support and invalid values.
+
+* **`tcpKeepAliveIdle (`*int*`)`** *Default `null`*\
+The idle time in seconds before the first keep-alive probe. When unset, the operating system's value applies. Requires `tcpKeepAlive=true`; see `tcpKeepAlive` for platform support and invalid values.
+
+* **`tcpKeepAliveInterval (`*int*`)`** *Default `null`*\
+The time in seconds between keep-alive probes. When unset, the operating system's value applies. Requires `tcpKeepAlive=true`; see `tcpKeepAlive` for platform support and invalid values.
 
 * **`tcpNoDelay (`*boolean*`)`** *Default `true`*\
 Enable or disable TCP nodelay.

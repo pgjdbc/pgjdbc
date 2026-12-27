@@ -906,12 +906,38 @@ public enum PGProperty {
       new String []{"any", "primary", "master", "slave", "secondary", "preferSlave", "preferSecondary", "preferPrimary"}),
 
   /**
-   * Enable or disable TCP keep-alive. The default is {@code false}.
+   * Enable or disable TCP keep-alive. {@code tcpKeepAliveCount}, {@code tcpKeepAliveIdle} and {@code tcpKeepAliveInterval} have no effect unless it is {@code true}. The default is {@code false}.
+   *
+   * <p>When one of these three properties is unset, the operating system's value applies. Where the JDK, the operating system or the socket from {@code socketFactory} does not support one of them, the driver logs a warning and connects without it; the {@code tcpKeepAlive} entry of the <a href="https://jdbc.postgresql.org/documentation/use/">documentation</a> lists the supported platforms. A value that is not a positive integer, or that the operating system rejects, fails the connection.</p>
    */
   TCP_KEEP_ALIVE(
       "tcpKeepAlive",
       "false",
-      "Enable or disable TCP keep-alive. The default is {@code false}."),
+      "Enable or disable TCP keep-alive. tcpKeepAliveCount, tcpKeepAliveIdle and tcpKeepAliveInterval have no effect unless it is true. The default is false."),
+
+  /**
+   * The number of unanswered keep-alive probes after which the connection is considered broken. See {@link #TCP_KEEP_ALIVE} for when it takes effect and for unset, unsupported and invalid values.
+   */
+  TCP_KEEP_ALIVE_COUNT(
+      "tcpKeepAliveCount",
+      null,
+      "The number of unanswered keep-alive probes after which the connection is considered broken. Requires tcpKeepAlive=true; when unset, the operating system's value applies."),
+
+  /**
+   * The idle time in seconds before the first keep-alive probe. See {@link #TCP_KEEP_ALIVE} for when it takes effect and for unset, unsupported and invalid values.
+   */
+  TCP_KEEP_ALIVE_IDLE(
+      "tcpKeepAliveIdle",
+      null,
+      "The idle time in seconds before the first keep-alive probe. Requires tcpKeepAlive=true; when unset, the operating system's value applies."),
+
+  /**
+   * The time in seconds between keep-alive probes. See {@link #TCP_KEEP_ALIVE} for when it takes effect and for unset, unsupported and invalid values.
+   */
+  TCP_KEEP_ALIVE_INTERVAL(
+      "tcpKeepAliveInterval",
+      null,
+      "The time in seconds between keep-alive probes. Requires tcpKeepAlive=true; when unset, the operating system's value applies."),
 
   TCP_NO_DELAY(
       "tcpNoDelay",
