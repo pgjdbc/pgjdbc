@@ -60,7 +60,7 @@ class TcpKeepSettingsTest {
     PGProperty.TCP_KEEP_ALIVE_IDLE.set(properties, 900);
     PGProperty.TCP_KEEP_ALIVE_INTERVAL.set(properties, 1000);
     TcpKeepSettings settings = TcpKeepSettings.read(properties);
-    String reason = SocketOfThisTest.class.getName() + " does not support it on Java "
+    String reason = "the driver cannot set it on " + SocketOfThisTest.class.getName() + " on Java "
         + System.getProperty("java.version") + " on " + System.getProperty("os.name");
     List<String> expectedMessages = Arrays.asList(
         "Ignoring tcpKeepAliveCount: " + reason,
@@ -88,7 +88,7 @@ class TcpKeepSettingsTest {
     PGProperty.TCP_KEEP_ALIVE_IDLE.set(properties, 800);
     PGProperty.TCP_KEEP_ALIVE_INTERVAL.set(properties, 1100);
     TcpKeepSettings settings = TcpKeepSettings.read(properties);
-    String reason = SocketRefusingOptions.class.getName() + " does not support it on Java "
+    String reason = "the driver cannot set it on " + SocketRefusingOptions.class.getName() + " on Java "
         + System.getProperty("java.version") + " on " + System.getProperty("os.name");
 
     try (Socket socket = new SocketRefusingOptions()) {

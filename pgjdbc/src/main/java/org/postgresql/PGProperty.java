@@ -907,6 +907,8 @@ public enum PGProperty {
 
   /**
    * Enable or disable TCP keep-alive. {@code tcpKeepAliveCount}, {@code tcpKeepAliveIdle} and {@code tcpKeepAliveInterval} have no effect unless it is {@code true}. The default is {@code false}.
+   *
+   * <p>When one of these three properties is unset, the operating system's value applies. Where the JDK, the operating system or the socket from {@code socketFactory} does not support one of them, the driver logs a warning and connects without it; the {@code tcpKeepAlive} entry of the <a href="https://jdbc.postgresql.org/documentation/use/">documentation</a> lists the supported platforms. A value that is not a positive integer, or that the operating system rejects, fails the connection.</p>
    */
   TCP_KEEP_ALIVE(
       "tcpKeepAlive",
@@ -914,7 +916,7 @@ public enum PGProperty {
       "Enable or disable TCP keep-alive. tcpKeepAliveCount, tcpKeepAliveIdle and tcpKeepAliveInterval have no effect unless it is true. The default is false."),
 
   /**
-   * The number of unanswered keep-alive probes after which the connection is considered broken. When unset, the operating system's value applies. Has no effect unless {@code tcpKeepAlive} is {@code true}. Where the JDK, the operating system or the socket from {@code socketFactory} does not support it, the driver logs a warning and connects without it; the {@code tcpKeepAlive} entry of the <a href="https://jdbc.postgresql.org/documentation/use/">documentation</a> lists the supported platforms. A value that is not a positive integer, or that the operating system rejects, fails the connection.
+   * The number of unanswered keep-alive probes after which the connection is considered broken. See {@link #TCP_KEEP_ALIVE} for when it takes effect and for unset, unsupported and invalid values.
    */
   TCP_KEEP_ALIVE_COUNT(
       "tcpKeepAliveCount",
@@ -922,7 +924,7 @@ public enum PGProperty {
       "The number of unanswered keep-alive probes after which the connection is considered broken. Requires tcpKeepAlive=true; when unset, the operating system's value applies."),
 
   /**
-   * The idle time in seconds before the first keep-alive probe. When unset, the operating system's value applies. Has no effect unless {@code tcpKeepAlive} is {@code true}. Where the JDK, the operating system or the socket from {@code socketFactory} does not support it, the driver logs a warning and connects without it; the {@code tcpKeepAlive} entry of the <a href="https://jdbc.postgresql.org/documentation/use/">documentation</a> lists the supported platforms. A value that is not a positive integer, or that the operating system rejects, fails the connection.
+   * The idle time in seconds before the first keep-alive probe. See {@link #TCP_KEEP_ALIVE} for when it takes effect and for unset, unsupported and invalid values.
    */
   TCP_KEEP_ALIVE_IDLE(
       "tcpKeepAliveIdle",
@@ -930,7 +932,7 @@ public enum PGProperty {
       "The idle time in seconds before the first keep-alive probe. Requires tcpKeepAlive=true; when unset, the operating system's value applies."),
 
   /**
-   * The time in seconds between keep-alive probes. When unset, the operating system's value applies. Has no effect unless {@code tcpKeepAlive} is {@code true}. Where the JDK, the operating system or the socket from {@code socketFactory} does not support it, the driver logs a warning and connects without it; the {@code tcpKeepAlive} entry of the <a href="https://jdbc.postgresql.org/documentation/use/">documentation</a> lists the supported platforms. A value that is not a positive integer, or that the operating system rejects, fails the connection.
+   * The time in seconds between keep-alive probes. See {@link #TCP_KEEP_ALIVE} for when it takes effect and for unset, unsupported and invalid values.
    */
   TCP_KEEP_ALIVE_INTERVAL(
       "tcpKeepAliveInterval",

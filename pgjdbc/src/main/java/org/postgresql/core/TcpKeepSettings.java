@@ -148,7 +148,7 @@ public final class TcpKeepSettings {
   }
 
   private static void logUnsupportedOption(PGProperty property, Socket socket) {
-    logIgnoredOption(property, socket, "Ignoring {0}: {1} does not support it on Java {2} on {3}",
+    logIgnoredOption(property, socket, "Ignoring {0}: the driver cannot set it on {1} on Java {2} on {3}",
         System.getProperty("java.version"), System.getProperty("os.name"));
   }
 

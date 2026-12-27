@@ -901,11 +901,9 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
   /**
    * Sets the number of unanswered keep-alive probes after which the connection is considered
    * broken.
-   * A value of {@code -1} removes the setting, so the operating system's value applies. Has no
-   * effect unless {@link #setTcpKeepAlive(boolean)} is enabled. Where the JDK, the operating system or
-   * the socket from {@code socketFactory} does not support it, the driver logs a warning and connects
-   * without it. Any other value that is not positive, or that the operating system rejects, fails
-   * the connection.
+   * Takes effect only when {@code tcpKeepAlive} is {@code true}. A value of {@code -1} removes the
+   * setting, so the operating system's value applies. See {@link PGProperty#TCP_KEEP_ALIVE} for
+   * what happens when it is not supported or when any other value is invalid.
    *
    * @param value the number of unanswered keep-alive probes after which the connection is
    *     considered broken, or {@code -1} to remove the setting
@@ -926,11 +924,9 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
 
   /**
    * Sets the idle time in seconds before the first keep-alive probe.
-   * A value of {@code -1} removes the setting, so the operating system's value applies. Has no
-   * effect unless {@link #setTcpKeepAlive(boolean)} is enabled. Where the JDK, the operating system or
-   * the socket from {@code socketFactory} does not support it, the driver logs a warning and connects
-   * without it. Any other value that is not positive, or that the operating system rejects, fails
-   * the connection.
+   * Takes effect only when {@code tcpKeepAlive} is {@code true}. A value of {@code -1} removes the
+   * setting, so the operating system's value applies. See {@link PGProperty#TCP_KEEP_ALIVE} for
+   * what happens when it is not supported or when any other value is invalid.
    *
    * @param value the idle time in seconds before the first keep-alive probe, or {@code -1} to
    *     remove the setting
@@ -950,11 +946,9 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
 
   /**
    * Sets the time in seconds between keep-alive probes.
-   * A value of {@code -1} removes the setting, so the operating system's value applies. Has no
-   * effect unless {@link #setTcpKeepAlive(boolean)} is enabled. Where the JDK, the operating system or
-   * the socket from {@code socketFactory} does not support it, the driver logs a warning and connects
-   * without it. Any other value that is not positive, or that the operating system rejects, fails
-   * the connection.
+   * Takes effect only when {@code tcpKeepAlive} is {@code true}. A value of {@code -1} removes the
+   * setting, so the operating system's value applies. See {@link PGProperty#TCP_KEEP_ALIVE} for
+   * what happens when it is not supported or when any other value is invalid.
    *
    * @param value the time in seconds between keep-alive probes, or {@code -1} to remove the
    *     setting
