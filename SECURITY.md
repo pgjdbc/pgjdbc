@@ -2,8 +2,8 @@
 
 ## Supported versions
 
-A minor version is the first two numbers of a release: minor version 42.6 covers 42.6.0, 42.6.1, and every later 42.6.x
-patch release.
+Releases are numbered `major.minor.patch`. On this page, a minor version means all releases that share the major and
+minor numbers: minor version 42.6 is 42.6.0, 42.6.1, and every later 42.6.x patch release.
 
 | Version | Status | What we release |
 | ------- | ------ | --------------- |
