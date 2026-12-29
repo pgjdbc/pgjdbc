@@ -4,6 +4,9 @@ Notable changes since version 42.0.0, read the complete [History of Changes](htt
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
+### Added
+* feat: implement `PreparedStatement.setCharacterStream(int, Reader, long)`, which threw `SQLFeatureNotSupportedException`. It behaves like the `int` overload: the driver reads at most `length` characters from the `Reader` into memory and binds them as a string, and a `length` above 2147483647 fails with `Object is too large to send over the protocol.` [PR #706](https://github.com/pgjdbc/pgjdbc/pull/706)
+
 ### Fixed
 * fix: with GSS encryption, `GSSInputStream.available()` now returns the number of decrypted bytes that have not been read yet. Before, it always returned 0. `PGConnection.getNotifications()` and reads during a non-blocking `COPY` now see those bytes at once [PR #4383](https://github.com/pgjdbc/pgjdbc/pull/4383)
 * fix: a JDBC escape whose keyword is followed by a tab, newline, carriage return, or form feed (`\f`) instead of a space is now processed. This applies to `{d ...}`, `{t ...}`, `{ts ...}`, `{fn ...}`, `{oj ...}`, and `{escape ...}`. `{d\t'1999-01-09'}` was passed through untouched, and the query failed with `ERROR: syntax error at or near "{"` [PR #4392](https://github.com/pgjdbc/pgjdbc/pull/4392)
