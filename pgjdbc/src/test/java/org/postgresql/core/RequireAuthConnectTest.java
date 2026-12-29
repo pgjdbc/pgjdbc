@@ -46,6 +46,15 @@ public class RequireAuthConnectTest {
   private static final byte[] AUTHENTICATION_OK =
       {'R', 0, 0, 0, 8, 0, 0, 0, 0};
 
+  /**
+   * AuthenticationSASL offering SCRAM-SHA-256, then AuthenticationOk before
+   * the exchange is complete.
+   */
+  private static final byte[] SASL_REQUEST_THEN_OK =
+      {'R', 0, 0, 0, 23, 0, 0, 0, 10,
+          'S', 'C', 'R', 'A', 'M', '-', 'S', 'H', 'A', '-', '2', '5', '6', 0, 0,
+          'R', 0, 0, 0, 8, 0, 0, 0, 0};
+
   private static final String PASSWORD = "secret";
 
   /** The PasswordMessage that carries {@link #PASSWORD}. */
@@ -94,6 +103,36 @@ public class RequireAuthConnectTest {
         () -> server.connect(RequireAuthValues.EVERY_METHOD_EXCLUDED));
     assertEquals(PSQLState.CONNECTION_REJECTED.getState(), e.getSQLState(),
         "SQLState of the refusal");
+  }
+
+  /**
+   * A server that requests nothing gets a message that says so and names
+   * none as what would allow the connection.
+   */
+  @Test
+  void refusesTrustWithAMessageThatNamesNone() {
+    FakeServer server = new FakeServer(AUTHENTICATION_OK);
+    SQLException e = assertThrows(SQLException.class,
+        () -> server.connect("scram-sha-256"));
+    assertEquals(PSQLState.CONNECTION_REJECTED.getState(), e.getSQLState(),
+        "SQLState of the refusal");
+    assertEquals(CheckAuthFinishedTest.REFUSED_WITHOUT_REQUEST, e.getMessage());
+  }
+
+  /**
+   * A server that requests SCRAM and sends AuthenticationOk before the
+   * exchange is complete is refused. The message must not suggest allowing
+   * none: that would let a server skip the SCRAM server signature, which
+   * proves it knows the password, and so weaken requireAuth.
+   */
+  @Test
+  void refusesAnIncompleteScramExchange() {
+    FakeServer server = new FakeServer(SASL_REQUEST_THEN_OK);
+    SQLException e = assertThrows(SQLException.class,
+        () -> server.connect("scram-sha-256"));
+    assertEquals(PSQLState.CONNECTION_REJECTED.getState(), e.getSQLState(),
+        "SQLState of the refusal");
+    assertEquals(CheckAuthFinishedTest.refusedIncompleteExchange("scram-sha-256"), e.getMessage());
   }
 
   /** Replies with a fixed message and records what the driver writes. */
