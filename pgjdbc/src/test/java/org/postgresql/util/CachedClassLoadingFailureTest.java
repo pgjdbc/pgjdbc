@@ -28,6 +28,34 @@ class CachedClassLoadingFailureTest {
     checkRepeatedLookups(ClassLoaderStrategy.CONTEXT_FIRST, contextFailure, driverFailure);
   }
 
+  @Test
+  void driverOnlyRethrowsTheOriginalFailure() {
+    ClassNotFoundException thrown = assertThrows(ClassNotFoundException.class,
+        () -> ClassUtils.forName(MISSING, Object.class, ClassLoaderStrategy.DRIVER,
+            failingLoader(driverFailure)));
+    assertSame(driverFailure, thrown);
+    assertArrayEquals(new Throwable[0], thrown.getSuppressed());
+  }
+
+  @Test
+  void distinctClassLoadersSharingOneFailureRethrowItUnchanged() {
+    Thread thread = Thread.currentThread();
+    ClassLoader original = thread.getContextClassLoader();
+    ClassLoader driver = failingLoader(driverFailure);
+    try {
+      thread.setContextClassLoader(failingLoader(driverFailure));
+      for (int attempt = 0; attempt < 3; attempt++) {
+        ClassNotFoundException thrown = assertThrows(ClassNotFoundException.class,
+            () -> ClassUtils.forName(MISSING, Object.class, ClassLoaderStrategy.DRIVER_FIRST,
+                driver));
+        assertSame(driverFailure, thrown);
+        assertArrayEquals(new Throwable[0], thrown.getSuppressed());
+      }
+    } finally {
+      thread.setContextClassLoader(original);
+    }
+  }
+
   private void checkRepeatedLookups(ClassLoaderStrategy strategy,
       ClassNotFoundException first, ClassNotFoundException second) {
     ClassLoader driver = failingLoader(driverFailure);

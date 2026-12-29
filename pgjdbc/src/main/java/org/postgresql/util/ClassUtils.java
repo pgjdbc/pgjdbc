@@ -53,9 +53,7 @@ public final class ClassUtils {
           firstFailure = e;
         } else if (e != firstFailure) {
           // A classloader may reuse its exception across lookups.
-          if (combinedFailure == null) {
-            combinedFailure = new ClassNotFoundException(className, firstFailure);
-          }
+          combinedFailure = new ClassNotFoundException(className, firstFailure);
           Throwables.addSuppressed(combinedFailure, e);
         }
       }
