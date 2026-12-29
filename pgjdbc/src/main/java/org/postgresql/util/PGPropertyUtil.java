@@ -25,18 +25,22 @@ public class PGPropertyUtil {
    * converts PGPORT String to Integer
    *
    * @param portStr value of port
+   * @param position position of the port in the list of ports, starting from 1
+   * @param count number of ports in the list
    * @return value of port or null
    */
-  private static @Nullable Integer convertPgPortToInt(String portStr) {
+  private static @Nullable Integer convertPgPortToInt(String portStr, int position, int count) {
     try {
       int port = Integer.parseInt(portStr);
       if (port < 1 || port > 65535) {
-        LOGGER.log(Level.WARNING, "JDBC URL port: {0} not valid (1:65535) ", portStr);
+        LOGGER.log(Level.WARNING, "Invalid port \"{0}\": port {1} of {2} is not in 1..65535",
+            new Object[]{portStr, position, count});
         return null;
       }
       return port;
     } catch (NumberFormatException ignore) {
-      LOGGER.log(Level.WARNING, "JDBC URL invalid port number: {0}", portStr);
+      LOGGER.log(Level.WARNING, "Invalid port \"{0}\": port {1} of {2} is not a number",
+          new Object[]{portStr, position, count});
       return null;
     }
   }
@@ -61,8 +65,9 @@ public class PGPropertyUtil {
     }
 
     // check port values
-    for (String portStr : ports.split(",")) {
-      if (PGPropertyUtil.convertPgPortToInt(portStr) == null) {
+    String[] portList = ports.split(",");
+    for (int i = 0; i < portList.length; i++) {
+      if (PGPropertyUtil.convertPgPortToInt(portList[i], i + 1, portList.length) == null) {
         return false;
       }
     }

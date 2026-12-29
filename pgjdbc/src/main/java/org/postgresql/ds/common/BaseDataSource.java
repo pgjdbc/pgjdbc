@@ -16,6 +16,7 @@ import org.postgresql.util.GT;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
 import org.postgresql.util.URLCoder;
+import org.postgresql.util.internal.JdbcUrlMasker;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
@@ -99,14 +100,24 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
       Connection con = DriverManager.getConnection(getUrl(), user, password);
       if (LOGGER.isLoggable(Level.FINE)) {
         LOGGER.log(Level.FINE, "Created a {0} for {1} at {2}",
-            new Object[]{getDescription(), user, getUrl()});
+            new Object[]{getDescription(), user, getMaskedUrl()});
       }
       return con;
     } catch (SQLException e) {
-      LOGGER.log(Level.FINE, "Failed to create a {0} for {1} at {2}: {3}",
-          new Object[]{getDescription(), user, getUrl(), e});
+      if (LOGGER.isLoggable(Level.FINE)) {
+        LOGGER.log(Level.FINE, "Failed to create a {0} for {1} at {2}: {3}",
+            new Object[]{getDescription(), user, getMaskedUrl(), e});
+      }
       throw e;
     }
+  }
+
+  /**
+   * Returns {@link #getUrl()} with every credential masked, for logging. The server name may hold
+   * {@code user:password@}, and the database name a password that {@link #getUrl()} encodes.
+   */
+  private String getMaskedUrl() {
+    return JdbcUrlMasker.maskUserSuppliedUrl(getUrl());
   }
 
   /**
@@ -1530,7 +1541,17 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
     Properties p = Driver.parseURL(url, null);
 
     if (p == null) {
-      throw new IllegalArgumentException("URL invalid " + url);
+      if (!url.startsWith("jdbc:postgresql:")) {
+        throw new IllegalArgumentException(
+            GT.tr("URL invalid: it does not start with jdbc:postgresql:"));
+      }
+      String maskedUrl = JdbcUrlMasker.maskUserSuppliedUrl(url);
+      if (JdbcUrlMasker.findUserInfoEnd(url) != -1) {
+        throw new IllegalArgumentException(
+            GT.tr("URL invalid {0}: user:password@ before the host is not supported; use the user"
+                + " and password parameters instead", maskedUrl));
+      }
+      throw new IllegalArgumentException(GT.tr("URL invalid {0}", maskedUrl));
     }
     // setProperty ignores null, so a property that the URL does not set keeps its value.
     for (PGProperty property : PGProperty.values()) {
