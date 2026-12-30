@@ -315,6 +315,7 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
 
       // Do authentication (until AuthenticationOk).
       doAuthentication(newStream, hostSpec.getHost(), user, info);
+      newStream.enableReadAhead();
 
       return newStream;
     } catch (IOException e) {

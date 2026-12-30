@@ -98,6 +98,7 @@ public class PGStream implements Closeable, Flushable {
   private Socket connection;
   private VisibleBufferedInputStream pgInput;
   private PgBufferedOutputStream pgOutput;
+  private SocketReadAhead readAhead;
   private @Nullable ProtocolVersion protocolVersion;
   private volatile boolean broken;
 
@@ -377,13 +378,22 @@ public class PGStream implements Closeable, Flushable {
     // really need to.
     connection.setTcpNoDelay(true);
 
-    pgInput = new VisibleBufferedInputStream(connection.getInputStream(), 8192, markBroken());
+    readAhead = new SocketReadAhead(connection, markBroken());
+    pgInput = new VisibleBufferedInputStream(readAhead.getInputStream(), 8192, markBroken());
     int sendBufferSize = Math.min(maxSendBufferSize, Math.max(8192, socket.getSendBufferSize()));
-    pgOutput = new PgBufferedOutputStream(connection.getOutputStream(), sendBufferSize);
+    pgOutput = new PgBufferedOutputStream(readAhead.getOutputStream(), sendBufferSize);
 
     if (encoding != null) {
       setEncoding(encoding);
     }
+  }
+
+  /**
+   * Allows the stream to read the pending response while a write is blocked. Must be called once
+   * the connection is set up, when {@link #changeSocket} is not going to be called anymore.
+   */
+  public void enableReadAhead() {
+    readAhead.enable();
   }
 
   public Encoding getEncoding() {
