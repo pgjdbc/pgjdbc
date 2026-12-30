@@ -71,11 +71,23 @@ public class PgArray implements Array {
 
   protected byte @Nullable [] fieldBytes;
 
+  /**
+   * Whether the driver encoded {@link #fieldBytes} itself, through
+   * {@code PgConnection.createArrayOf}. The limits on a binary value received from the server do
+   * not apply to such a value, because the driver built it from a real Java array.
+   */
+  private final boolean driverEncoded;
+
   private final ResourceLock lock = new ResourceLock();
 
   private PgArray(BaseConnection connection, int oid) throws SQLException {
+    this(connection, oid, false);
+  }
+
+  private PgArray(BaseConnection connection, int oid, boolean driverEncoded) throws SQLException {
     this.connection = connection;
     this.oid = oid;
+    this.driverEncoded = driverEncoded;
   }
 
   /**
@@ -102,7 +114,21 @@ public class PgArray implements Array {
    */
   public PgArray(BaseConnection connection, int oid, byte @Nullable [] fieldBytes)
       throws SQLException {
-    this(connection, oid);
+    this(connection, oid, fieldBytes, false);
+  }
+
+  /**
+   * Create a new Array whose binary data the driver encoded itself.
+   *
+   * @param connection a database connection
+   * @param oid the oid of the array datatype
+   * @param fieldBytes the array data in byte form
+   * @param driverEncoded whether the driver encoded <i>fieldBytes</i> itself
+   * @throws SQLException if something wrong happens
+   */
+  PgArray(BaseConnection connection, int oid, byte @Nullable [] fieldBytes, boolean driverEncoded)
+      throws SQLException {
+    this(connection, oid, driverEncoded);
     this.fieldBytes = fieldBytes;
   }
 
@@ -154,7 +180,9 @@ public class PgArray implements Array {
           PSQLState.DATA_ERROR);
     }
 
+    byte[] fieldBytes = this.fieldBytes;
     if (fieldBytes != null) {
+      checkBinaryIndex(fieldBytes, index, count);
       return readBinaryArray(fieldBytes, (int) index, count);
     }
 
@@ -180,23 +208,45 @@ public class PgArray implements Array {
   }
 
   private Object readBinaryArray(byte[] fieldBytes, int index, int count) throws SQLException {
-    return ArrayDecoding.readBinaryArray(index, count, fieldBytes, getConnection());
+    return ArrayDecoding.readBinaryArray(index, count, fieldBytes, getConnection(), driverEncoded);
+  }
+
+  /**
+   * Rejects an index that reaches past the elements the first dimension of the binary value
+   * declares, with the message the text path uses, so a request past the end fails as a wrong
+   * argument rather than being blamed on the data.
+   *
+   * <p>With index 1, a count above the length is valid and returns the
+   * whole dimension, because {@link java.sql.Array#getArray(long, int)}
+   * returns up to {@code count} elements. With a higher index, every
+   * requested element must exist, and a count of zero or less requests
+   * the whole dimension.
+   *
+   * <p>The comparison must use the long index before the callers narrow
+   * it to int, and must not sum the index with another value: the sum
+   * can overflow, and the narrowed index then reads from the start of
+   * the array.
+   */
+  private void checkBinaryIndex(byte[] fieldBytes, long index, int count) throws SQLException {
+    int[] dims = ArrayDecoding.readBinaryArrayDimensions(fieldBytes, driverEncoded);
+    long length = dims.length == 0 ? 0 : dims[0];
+    // The binary readers treat a count of zero or less as a request
+    // for the whole dimension.
+    long requested = count <= 0 ? length : Math.min(count, length);
+    if (index - 1 > length - requested) {
+      throw new PSQLException(
+          GT.tr("The array index is out of range: {0}, number of elements: {1}.",
+              Math.max(index, length + 1), length),
+          PSQLState.DATA_ERROR);
+    }
   }
 
   private ResultSet readBinaryResultSet(byte[] fieldBytes, int index, int count)
       throws SQLException {
-    int dimensions = ByteConverter.int4(fieldBytes, 0);
-    // int flags = ByteConverter.int4(fieldBytes, 4); // bit 0: 0=no-nulls, 1=has-nulls
+    int[] dims = ArrayDecoding.readBinaryArrayDimensions(fieldBytes, driverEncoded);
     int elementOid = ByteConverter.int4(fieldBytes, 8);
-    int pos = 12;
-    int[] dims = new int[dimensions];
-    for (int d = 0; d < dimensions; d++) {
-      dims[d] = ByteConverter.int4(fieldBytes, pos);
-      pos += 4;
-      /* int lbound = ByteConverter.int4(fieldBytes, pos); */
-      pos += 4;
-    }
-    if (count > 0 && dimensions > 0) {
+    int pos = 12 + 8 * dims.length;
+    if (count > 0 && dims.length > 0) {
       dims[0] = Math.min(count, dims[0]);
     }
     List<Tuple> rows = new ArrayList<>();
@@ -206,7 +256,33 @@ public class PgArray implements Array {
 
     BaseStatement stat = (BaseStatement) getConnection()
         .createStatement(ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY);
-    return stat.createDriverResultSet(fields, rows);
+    ResultSet rs = stat.createDriverResultSet(fields, rows);
+    if (driverEncoded && rs instanceof PgResultSet) {
+      // The VALUE column of a multi-dimensional row holds a sub-array of this driver-encoded
+      // value, so an Array made from it keeps the exemption from the server limits.
+      ((PgResultSet) rs).driverEncodedArrays = true;
+    }
+    return rs;
+  }
+
+  private static int readBinaryElementLength(byte[] fieldBytes, int pos) throws PSQLException {
+    if (pos < 0 || fieldBytes.length - pos < 4) {
+      int remaining = pos < 0 ? 0 : fieldBytes.length - pos;
+      throw new PSQLException(
+          GT.tr("Binary array ends before an element length: {0} bytes left, 4 needed",
+              Integer.toString(remaining)),
+          PSQLState.DATA_ERROR);
+    }
+    int len = ByteConverter.int4(fieldBytes, pos);
+    if (len == -1) {
+      return -1;
+    }
+    if (len < 0 || len > fieldBytes.length - (pos + 4)) {
+      throw new PSQLException(
+          GT.tr("Invalid binary array element length: {0}", Integer.toString(len)),
+          PSQLState.DATA_ERROR);
+    }
+    return len;
   }
 
   private int storeValues(byte[] fieldBytes, List<Tuple> rows, Field[] fields, int elementOid,
@@ -219,7 +295,7 @@ public class PgArray implements Array {
       fields[1] = new Field("VALUE", elementOid);
       fields[1].setFormat(Field.BINARY_FORMAT);
       for (int i = 1; i < index; i++) {
-        int len = ByteConverter.int4(fieldBytes, pos);
+        int len = readBinaryElementLength(fieldBytes, pos);
         pos += 4;
         if (len != -1) {
           pos += len;
@@ -231,7 +307,7 @@ public class PgArray implements Array {
       fields[1] = new Field("VALUE", elementOid);
       fields[1].setFormat(Field.BINARY_FORMAT);
       for (int i = 1; i < index; i++) {
-        int len = ByteConverter.int4(fieldBytes, pos);
+        int len = readBinaryElementLength(fieldBytes, pos);
         pos += 4;
         if (len != -1) {
           pos += len;
@@ -242,7 +318,7 @@ public class PgArray implements Array {
         rowData[0] = new byte[4];
         ByteConverter.int4(rowData[0], 0, i + index);
         rows.add(new Tuple(rowData));
-        int len = ByteConverter.int4(fieldBytes, pos);
+        int len = readBinaryElementLength(fieldBytes, pos);
         pos += 4;
         if (len == -1) {
           continue;
@@ -280,10 +356,10 @@ public class PgArray implements Array {
   }
 
   private static int calcRemainingDataLength(byte[] fieldBytes,
-      int[] dims, int pos, int elementOid, int thisDimension) {
+      int[] dims, int pos, int elementOid, int thisDimension) throws SQLException {
     if (thisDimension == dims.length - 1) {
       for (int i = 0; i < dims[thisDimension]; i++) {
-        int len = ByteConverter.int4(fieldBytes, pos);
+        int len = readBinaryElementLength(fieldBytes, pos);
         pos += 4;
         if (len == -1) {
           continue;
@@ -372,7 +448,9 @@ public class PgArray implements Array {
           PSQLState.DATA_ERROR);
     }
 
+    byte[] fieldBytes = this.fieldBytes;
     if (fieldBytes != null) {
+      checkBinaryIndex(fieldBytes, index, count);
       return readBinaryResultSet(fieldBytes, (int) index, count);
     }
 
@@ -429,21 +507,34 @@ public class PgArray implements Array {
     return stat.createDriverResultSet(fields, rows);
   }
 
+  /**
+   * Renders the value as the text form of the array, as {@link #toString()} does, except that a
+   * binary value that fails to decode throws instead of rendering as the text {@code NULL}.
+   *
+   * @return the array in text form, or null when the value is null
+   * @throws SQLException when a binary value fails to decode
+   */
+  @SuppressWarnings("nullness")
+  @Nullable String asString() throws SQLException {
+    if (fieldString == null && fieldBytes != null) {
+      Object array = readBinaryArray(fieldBytes, 1, 0);
+
+      final ArrayEncoding.ArrayEncoder arraySupport = ArrayEncoding.getArrayEncoder(array);
+      assert arraySupport != null;
+      fieldString = arraySupport.toArrayString(connection.getTypeInfo().getArrayDelimiter(oid), array);
+    }
+    return fieldString;
+  }
+
   @Override
   @SuppressWarnings("nullness")
   public @Nullable String toString() {
-    if (fieldString == null && fieldBytes != null) {
-      try {
-        Object array = readBinaryArray(fieldBytes, 1, 0);
-
-        final ArrayEncoding.ArrayEncoder arraySupport = ArrayEncoding.getArrayEncoder(array);
-        assert arraySupport != null;
-        fieldString = arraySupport.toArrayString(connection.getTypeInfo().getArrayDelimiter(oid), array);
-      } catch (SQLException e) {
-        fieldString = "NULL"; // punt
-      }
+    try {
+      return asString();
+    } catch (SQLException e) {
+      fieldString = "NULL"; // punt
+      return fieldString;
     }
-    return fieldString;
   }
 
   /**

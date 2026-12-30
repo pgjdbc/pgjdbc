@@ -18,6 +18,15 @@ public class UUIDArrayAssistant implements ArrayAssistant {
 
   @Override
   public Object buildElement(byte[] bytes, int pos, int len) {
+    if (len != 16) {
+      throw new IllegalArgumentException(
+          "Invalid binary UUID element length: " + len);
+    }
+    if (pos < 0 || pos > bytes.length - 16) {
+      throw new IllegalArgumentException(
+          "Invalid binary UUID offset: " + pos
+              + ", buffer length: " + bytes.length);
+    }
     return new UUID(ByteConverter.int8(bytes, pos + 0), ByteConverter.int8(bytes, pos + 8));
   }
 

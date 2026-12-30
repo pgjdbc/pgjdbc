@@ -1559,7 +1559,8 @@ public class PgConnection implements BaseConnection {
 
     final ArrayEncoding.ArrayEncoder arraySupport = ArrayEncoding.getArrayEncoder(elements);
     if (arraySupport.supportBinaryRepresentation(oid) && getPreferQueryMode() != PreferQueryMode.SIMPLE) {
-      return new PgArray(this, oid, arraySupport.toBinaryRepresentation(this, elements, oid));
+      return new PgArray(this, oid, arraySupport.toBinaryRepresentation(this, elements, oid),
+          true);
     }
 
     final String arrayString = arraySupport.toArrayString(delim, elements);
