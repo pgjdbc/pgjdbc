@@ -14,7 +14,6 @@ if (!project.hasProperty("skipErrorprone")) {
 
     dependencies {
         "errorprone"("com.google.errorprone:error_prone_core:2.49.0")
-        "annotationProcessor"("com.google.guava:guava-beta-checker:1.0")
     }
 
     tasks.configureEach<JavaCompile> {

@@ -13,7 +13,7 @@ Let us consider an example (see `/pgjdbc/build.gradle.kts`):
 
 ```kotlin
 plugins {
-    id("build-logic.java-published-library")
+    id("build-logic.java-shaded-published-library")
     id("build-logic.test-junit5")
 }
 
@@ -23,5 +23,5 @@ plugins {
 It means that we deal with a Java library that will be published to Central,
 and which uses JUnit 5 for testing.
 
-If you want to see what the logic does, you could open `build-logic.java-published-library.gradle.kts`
+If you want to see what the logic does, you could open `build-logic.java-shaded-published-library.gradle.kts`
 and `buildlogic.test-junit5.gradle.kts`.

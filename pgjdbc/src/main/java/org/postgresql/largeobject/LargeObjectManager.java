@@ -125,12 +125,10 @@ public class LargeObjectManager {
       sql += ")";
     }
 
-    Statement stmt = conn.createStatement();
-    ResultSet res = stmt.executeQuery(sql);
-
-    fp.addFunctions(res);
-    res.close();
-    stmt.close();
+    try (Statement stmt = conn.createStatement();
+         ResultSet res = stmt.executeQuery(sql)) {
+      fp.addFunctions(res);
+    }
 
     conn.getLogger().log(Level.FINE, "Large Object initialised");
   }

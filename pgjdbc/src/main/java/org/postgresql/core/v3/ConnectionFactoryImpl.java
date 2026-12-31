@@ -43,6 +43,7 @@ import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
 import org.postgresql.util.ServerErrorMessage;
 import org.postgresql.util.internal.Nullness;
+import org.postgresql.util.internal.Throwables;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
@@ -78,7 +79,14 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
     private final String key;
     private final String value;
 
-    StartupParam(String key, String value) {
+    StartupParam(String key, String value) throws PSQLException {
+      // A NUL would end the value early and turn the rest into further parameters. The server
+      // keeps the last assignment of a name, so an injected one overrides what came before.
+      if (key.indexOf(0) >= 0 || value.indexOf(0) >= 0) {
+        throw new PSQLException(
+            GT.tr("The startup parameter {0} must not contain a NUL character.", key),
+            PSQLState.INVALID_PARAMETER_VALUE);
+      }
       this.key = key;
       this.value = value;
     }
@@ -150,7 +158,7 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
       return stream;
     } catch (SQLException | IOException e) {
       log(Level.FINE, "sslMode==PREFER, however non-SSL connection failed as well", e);
-      originalException.addSuppressed(e);
+      Throwables.addSuppressed(originalException, e);
       if (originalException instanceof SQLException) {
         throw (SQLException) originalException;
       }
@@ -175,7 +183,7 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
       return stream;
     } catch (SQLException | IOException e) {
       log(Level.FINE, "sslMode==ALLOW, however SSL connection failed as well", e);
-      originalException.addSuppressed(e);
+      Throwables.addSuppressed(originalException, e);
       if (originalException instanceof SQLException) {
         throw (SQLException) originalException;
       }
@@ -188,7 +196,7 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
    * Uses {@link System#nanoTime()} for monotonic elapsed-time measurement.
    *
    * @param connectTimeoutMs the original connect timeout in milliseconds, or 0 for no timeout
-   * @param startNanos the {@link System#nanoTime()} value when the connection attempt began
+   * @param startNanos the {@link System#nanoTime()} value when the attempt on the current host began
    * @return remaining time in millis, or 0 if no timeout was set. If the deadline has passed,
    *         returns 1 (minimum positive timeout) so the attempt fails quickly.
    */
@@ -320,7 +328,9 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
             PSQLState.PROTOCOL_VIOLATION, e);
       }
       throw e;
-    } catch (Exception e) {
+    } catch (Throwable e) {
+      // The caller gets no stream to close, so the stream is closed here for
+      // any throwable, including an Error. Otherwise its socket stays open.
       closeStream(newStream, e);
       throw e;
     }
@@ -331,8 +341,7 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
     SslMode sslMode = SslMode.of(info);
     GSSEncMode gssEncMode = GSSEncMode.of(info);
 
-    int connectTimeoutMs = PGProperty.CONNECT_TIMEOUT.getInt(info) * 1000;
-    long startNanos = System.nanoTime();
+    final int connectTimeoutMs = PGProperty.CONNECT_TIMEOUT.getInt(info) * 1000;
 
     HostRequirement targetServerType;
     String targetServerTypeStr = castNonNull(PGProperty.TARGET_SERVER_TYPE.getOrDefault(info));
@@ -372,6 +381,7 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
       // Establish a connection.
       //
 
+      final long startNanos = System.nanoTime();
       PGStream newStream = null;
       try {
         try {
@@ -428,6 +438,9 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
         // Added by Peter Mount <peter@retep.org.uk>
         // ConnectException is thrown when the connection cannot be made.
         // we trap this an return a more meaningful message for the end user
+        // tryConnect closes its own stream, but a step after it can throw a
+        // ConnectException too, and its socket stays open unless closed here.
+        closeStream(newStream, cex);
         GlobalHostStatusTracker.reportHostStatus(hostSpec, HostStatus.ConnectFail);
         knownStates.put(hostSpec, HostStatus.ConnectFail);
         if (hostIter.hasNext()) {
@@ -459,6 +472,12 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
           continue;
         }
         throw se;
+      } catch (RuntimeException | Error t) {
+        // The caller gets no connection to close, so the stream is closed
+        // here for a RuntimeException or an Error too. Otherwise its socket
+        // stays open.
+        closeStream(newStream, t);
+        throw t;
       }
     }
     throw new PSQLException(GT
@@ -466,7 +485,8 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
         PSQLState.CONNECTION_UNABLE_TO_CONNECT);
   }
 
-  private static List<StartupParam> getParametersForStartup(String user, String database, Properties info) {
+  private static List<StartupParam> getParametersForStartup(String user, String database,
+      Properties info) throws PSQLException {
     List<StartupParam> paramList = new ArrayList<>();
     paramList.add(new StartupParam("user", user));
     paramList.add(new StartupParam("database", database));
@@ -1040,6 +1060,12 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
 
               case AUTH_REQ_SASL:
                 AuthMethod.checkAuth(authMethods, AuthMethod.SCRAM_SHA_256);
+                // Each new exchange derives the salted password again, so refuse a repeat as libpq does.
+                if (scramAuthenticator != null) {
+                  throw new PSQLException(
+                      GT.tr("Backend sent a duplicate SASL authentication request."),
+                      PSQLState.PROTOCOL_VIOLATION);
+                }
                 int scramMaxIterations = PGProperty.SCRAM_MAX_ITERATIONS.getInt(info);
                 if (scramMaxIterations < 0) {
                   throw new PSQLException(

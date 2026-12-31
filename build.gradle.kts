@@ -7,7 +7,6 @@ plugins {
     id("build-logic.repositories")
     id("build-logic.build-params")
     id("build-logic.root-build")
-    id("org.nosphere.gradle.github.actions")
     // IDE configuration
     id("com.github.vlsi.ide")
     // Release

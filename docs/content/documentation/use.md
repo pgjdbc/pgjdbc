@@ -137,8 +137,7 @@ Connection conn = DriverManager.getConnection(url);
 ```
 
 * **`ssl (`*boolean*`)`** *Default `false`*\
-Connect using SSL. The server must have been compiled with SSL support. This property does not need a value associated with it. The mere presence of it specifies an SSL connection. 
-However, for compatibility with future versions, the value "true" is preferred. For more information see [Using SSL](/documentation/ssl/).\
+Connect using SSL, the same as `sslmode=verify-full`, which checks the server certificate and host name. The value can be `true` or empty, as in `?ssl`, and `false` is the same as not setting the property. Any other value is refused. This property is ignored when `sslmode` is set. For more information see [Using SSL](/documentation/ssl/).\
 Setting up the certificates and keys for ssl connection can be tricky see [The test documentation](https://github.com/pgjdbc/pgjdbc/blob/master/certdir/README.md) for detailed examples.
 
 * **`sslfactory(`*String*`)`** *Default `org.postgresql.ssl.LibPQFactory`*\
@@ -300,6 +299,7 @@ The timeout value in seconds that the driver will wait for a query to execute if
 
 * **`loginTimeout (`*int*`)`** *Default `0`*\
 Specify how long to wait for establishment of a database connection. The timeout is specified in seconds max(2147484).
+With several hosts in the URL, `loginTimeout` limits the time spent on all of them, and `connectTimeout` applies to each host.
 
 * **`connectExecutor (`*String*`)`** *Default `null`*\
 The fully qualified name of a class implementing `java.util.concurrent.Executor`. When `loginTimeout` is in effect, `Driver.connect(...)` hands the worker task that runs the connection attempt to the configured `Executor`.
@@ -312,7 +312,8 @@ An optional String argument passed to the constructor of the `connectExecutor` c
 
 * **`connectTimeout (`*int*`)`** *Default `10`*\
 The timeout value used for socket connect operations. If connecting to the server takes longer than this value, the connection is broken. 
-The timeout is specified in seconds max(2147484) and a value of zero means that it is disabled.
+The timeout is specified in seconds max(2147484) and a value of zero means that it is disabled. With several hosts in the URL,
+each host gets its own `connectTimeout`, so failing over N hosts that do not respond can take up to N times `connectTimeout`; use `loginTimeout` to limit the total.
 
 * **`socketTimeout (`*int*`)`** *Default `0`*\
 The timeout value used for socket read operations. If reading from the server takes longer than this value, the connection is closed. 
