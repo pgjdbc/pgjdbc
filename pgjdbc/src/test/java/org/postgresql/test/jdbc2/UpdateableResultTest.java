@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import org.postgresql.PGConnection;
 import org.postgresql.test.TestUtil;
+import org.postgresql.test.annotations.EnabledForServerVersionRange;
 import org.postgresql.util.GT;
 
 import org.junit.jupiter.api.AfterAll;
@@ -216,6 +217,7 @@ public class UpdateableResultTest extends BaseTest4 {
    * With {@code standard_conforming_strings = off} a backslash escapes the quote, so {@code '\'('}
    * is one literal and the parenthesis inside it must not be counted.
    */
+  @EnabledForServerVersionRange(lt = "19")
   @Test
   public void testUpdateWithBackslashEscapedQuoteWhenStandardConformingStringsOff()
       throws Exception {
