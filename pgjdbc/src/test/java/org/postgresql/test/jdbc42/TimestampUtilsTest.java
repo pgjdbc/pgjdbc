@@ -17,8 +17,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.time.OffsetTime;
+import java.time.ZoneOffset;
 import java.util.TimeZone;
 
 class TimestampUtilsTest {
@@ -173,6 +177,27 @@ class TimestampUtilsTest {
     assertEquals(OffsetTime.parse(expectedOutput),
         timestampUtils.toOffsetTime(inputTime),
         "timestampUtils.toOffsetTime(" + inputTime + ")");
+  }
+
+  @Test
+  void toStringOfDateBefore4713Bc() {
+    // Only the MIN constants mean -infinity. Dates the server can store
+    // (4714-11-24 BC onwards) and dates it cannot are sent as they are,
+    // so the server accepts the former and rejects the latter instead of
+    // the driver silently storing -infinity for both.
+    assertEquals("-infinity", timestampUtils.toString(LocalDate.MIN));
+    assertEquals("4714-11-24 BC", timestampUtils.toString(LocalDate.of(-4713, 11, 24)));
+    assertEquals("4714-12-01 BC", timestampUtils.toString(LocalDate.of(-4713, 12, 1)));
+    assertEquals("4713-01-01 BC", timestampUtils.toString(LocalDate.of(-4712, 1, 1)));
+    assertEquals("10000-01-01 BC", timestampUtils.toString(LocalDate.of(-9999, 1, 1)));
+
+    assertEquals("-infinity", timestampUtils.toString(LocalDateTime.MIN));
+    assertEquals("4714-12-01 12:00:00 BC",
+        timestampUtils.toString(LocalDateTime.of(-4713, 12, 1, 12, 0)));
+
+    assertEquals("-infinity", timestampUtils.toString(OffsetDateTime.MIN));
+    assertEquals("4714-12-01 12:00:00+00 BC",
+        timestampUtils.toString(OffsetDateTime.of(-4713, 12, 1, 12, 0, 0, 0, ZoneOffset.UTC)));
   }
 
   @Test
