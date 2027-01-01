@@ -138,7 +138,11 @@ public class BatchResultHandler extends ResultHandlerBase {
   @Override
   public void secureProgress() {
     if (isProgressDurable()) {
-      committedRows = resultIndex;
+      // resultIndex counts statement results and can exceed the number of entries. Keep the
+      // last count within the batch so handleError has a valid start index.
+      if (resultIndex <= longUpdateCounts.length) {
+        committedRows = resultIndex;
+      }
       updateGeneratedKeys();
     }
   }
