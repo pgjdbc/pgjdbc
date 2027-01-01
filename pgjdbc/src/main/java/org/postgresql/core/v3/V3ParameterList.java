@@ -27,6 +27,15 @@ interface V3ParameterList extends ParameterList {
   void checkAllParametersSet() throws SQLException;
 
   /**
+   * Ensure that every OUT parameter in this list has a value to send. Only
+   * {@link #convertFunctionOutParameters()} gives an OUT parameter a value, and the batch path does
+   * not call it.
+   *
+   * @throws SQLException if an OUT parameter has no value.
+   */
+  void checkBatchOutParameters() throws SQLException;
+
+  /**
    * Convert any function output parameters to the correct type (void) and set an ignorable value
    * for it.
    */
