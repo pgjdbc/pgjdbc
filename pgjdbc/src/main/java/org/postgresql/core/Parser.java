@@ -1093,7 +1093,7 @@ public class Parser {
    * @param offset start offset
    * @return offset of the first significant character, or {@code sql.length} if none remains
    */
-  private static int skipWhitespaceAndComments(char[] sql, int offset) {
+  public static int skipWhitespaceAndComments(char[] sql, int offset) {
     int len = sql.length;
     while (offset < len) {
       char ch = sql[offset];
