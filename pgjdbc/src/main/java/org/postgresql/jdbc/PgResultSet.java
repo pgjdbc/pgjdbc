@@ -69,6 +69,7 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.RowId;
 import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
 import java.sql.SQLType;
 import java.sql.SQLWarning;
 import java.sql.SQLXML;
@@ -127,6 +128,12 @@ public class PgResultSet implements ResultSet, PGRefCursorResultSet {
   protected int rowOffset; // Offset of row 0 in the actual resultset
   protected @Nullable Tuple thisRow; // copy of the current result row
   protected @Nullable SQLWarning warnings; // The warning chain
+  /**
+   * Whether the binary array values in this result set were encoded by the driver itself.
+   * {@code PgArray.getResultSet()} sets this on the result set it builds for a driver-encoded
+   * array, so the sub-arrays read from it keep the exemption from the limits on server data.
+   */
+  boolean driverEncodedArrays;
   /**
    * True if the last obtained column value was SQL NULL as specified by {@link #wasNull}. The value
    * is always updated by the {@link #getRawValue} method.
@@ -419,7 +426,7 @@ public class PgResultSet implements ResultSet, PGRefCursorResultSet {
   }
 
   protected Array makeArray(int oid, byte[] value) throws SQLException {
-    return new PgArray(connection, oid, value);
+    return new PgArray(connection, oid, value, driverEncodedArrays);
   }
 
   protected Array makeArray(int oid, String value) throws SQLException {
@@ -2451,6 +2458,17 @@ public class PgResultSet implements ResultSet, PGRefCursorResultSet {
       }
       if ("hstore".equals(getPGType(columnIndex))) {
         return HStoreConverter.toString((Map<?, ?>) obj);
+      }
+      if (obj instanceof PgArray) {
+        // PgArray.toString() renders a value it cannot decode as the text
+        // NULL; the caller of getString() must see the decoding error
+        // instead. An element type without a binary decoder is not a
+        // malformed value, so it renders as the text NULL.
+        try {
+          return trimString(columnIndex, castNonNull(((PgArray) obj).asString()));
+        } catch (SQLFeatureNotSupportedException e) {
+          return trimString(columnIndex, "NULL");
+        }
       }
       return trimString(columnIndex, obj.toString());
     }

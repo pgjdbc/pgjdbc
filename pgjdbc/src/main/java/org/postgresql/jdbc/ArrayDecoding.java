@@ -13,6 +13,7 @@ import org.postgresql.core.Oid;
 import org.postgresql.core.Parser;
 import org.postgresql.jdbc2.ArrayAssistant;
 import org.postgresql.jdbc2.ArrayAssistantRegistry;
+import org.postgresql.util.ByteConverter;
 import org.postgresql.util.GT;
 import org.postgresql.util.PGbytea;
 import org.postgresql.util.PSQLException;
@@ -158,14 +159,14 @@ final class ArrayDecoding {
 
       // skip through to the requested index
       for (int i = 0; i < index; i++) {
-        final int length = bytes.getInt();
-        if (length > 0) {
+        final int length = readBinaryElementLength(bytes);
+        if (length != -1) {
           bytes.position(bytes.position() + length);
         }
       }
 
       for (int i = 0; i < count; i++) {
-        final int length = bytes.getInt();
+        final int length = readBinaryElementLength(bytes);
         if (length != -1) {
           array[i] = parseValue(length, bytes, connection);
         } else {
@@ -178,10 +179,39 @@ final class ArrayDecoding {
     abstract Object parseValue(int length, ByteBuffer bytes, BaseConnection connection) throws SQLException;
   }
 
+  private static int readBinaryElementLength(ByteBuffer bytes) throws PSQLException {
+    if (bytes.remaining() < 4) {
+      throw new PSQLException(
+          GT.tr("Binary array ends before an element length: {0} bytes left, 4 needed",
+              Integer.toString(bytes.remaining())),
+          PSQLState.DATA_ERROR);
+    }
+    final int length = bytes.getInt();
+    if (length == -1) {
+      return -1;
+    }
+    if (length < 0 || length > bytes.remaining()) {
+      throw new PSQLException(
+          GT.tr("Invalid binary array element length: {0}", Integer.toString(length)),
+          PSQLState.DATA_ERROR);
+    }
+    return length;
+  }
+
+  private static void checkFixedElementLength(int length, int expected) throws PSQLException {
+    if (length != expected) {
+      throw new PSQLException(
+          GT.tr("Invalid binary array element length: {0}, expected: {1}",
+              Integer.toString(length), Integer.toString(expected)),
+          PSQLState.DATA_ERROR);
+    }
+  }
+
   private static final ArrayDecoder<Long[]> LONG_OBJ_ARRAY = new AbstractObjectArrayDecoder<Long[]>(Long.class) {
 
     @Override
-    Object parseValue(int length, ByteBuffer bytes, BaseConnection connection) {
+    Object parseValue(int length, ByteBuffer bytes, BaseConnection connection) throws SQLException {
+      checkFixedElementLength(length, 8);
       return bytes.getLong();
     }
 
@@ -195,7 +225,8 @@ final class ArrayDecoding {
       Long.class) {
 
     @Override
-    Object parseValue(int length, ByteBuffer bytes, BaseConnection connection) {
+    Object parseValue(int length, ByteBuffer bytes, BaseConnection connection) throws SQLException {
+      checkFixedElementLength(length, 4);
       return bytes.getInt() & 0xFFFFFFFFL;
     }
 
@@ -209,7 +240,8 @@ final class ArrayDecoding {
       Integer.class) {
 
     @Override
-    Object parseValue(int length, ByteBuffer bytes, BaseConnection connection) {
+    Object parseValue(int length, ByteBuffer bytes, BaseConnection connection) throws SQLException {
+      checkFixedElementLength(length, 4);
       return bytes.getInt();
     }
 
@@ -222,7 +254,8 @@ final class ArrayDecoding {
   private static final ArrayDecoder<Short[]> SHORT_OBJ_ARRAY = new AbstractObjectArrayDecoder<Short[]>(Short.class) {
 
     @Override
-    Object parseValue(int length, ByteBuffer bytes, BaseConnection connection) {
+    Object parseValue(int length, ByteBuffer bytes, BaseConnection connection) throws SQLException {
+      checkFixedElementLength(length, 2);
       return bytes.getShort();
     }
 
@@ -236,7 +269,8 @@ final class ArrayDecoding {
       Double.class) {
 
     @Override
-    Object parseValue(int length, ByteBuffer bytes, BaseConnection connection) {
+    Object parseValue(int length, ByteBuffer bytes, BaseConnection connection) throws SQLException {
+      checkFixedElementLength(length, 8);
       return bytes.getDouble();
     }
 
@@ -249,7 +283,8 @@ final class ArrayDecoding {
   private static final ArrayDecoder<Float[]> FLOAT_OBJ_ARRAY = new AbstractObjectArrayDecoder<Float[]>(Float.class) {
 
     @Override
-    Object parseValue(int length, ByteBuffer bytes, BaseConnection connection) {
+    Object parseValue(int length, ByteBuffer bytes, BaseConnection connection) throws SQLException {
+      checkFixedElementLength(length, 4);
       return bytes.getFloat();
     }
 
@@ -263,7 +298,8 @@ final class ArrayDecoding {
       Boolean.class) {
 
     @Override
-    Object parseValue(int length, ByteBuffer bytes, BaseConnection connection) {
+    Object parseValue(int length, ByteBuffer bytes, BaseConnection connection) throws SQLException {
+      checkFixedElementLength(length, 1);
       return bytes.get() == 1;
     }
 
@@ -417,7 +453,20 @@ final class ArrayDecoding {
       final byte[] byteArray = bytes.array();
       final int offset = bytes.arrayOffset() + bytes.position();
 
-      final Object val = arrayAssistant.buildElement(byteArray, offset, length);
+      // The width of an element is known only for the driver's own
+      // assistant; one registered by the application reports a wrong
+      // length without the expected width.
+      if (arrayAssistant instanceof UUIDArrayAssistant) {
+        checkFixedElementLength(length, 16);
+      }
+      final Object val;
+      try {
+        val = arrayAssistant.buildElement(byteArray, offset, length);
+      } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+        throw new PSQLException(
+            GT.tr("Invalid binary array element length: {0}", Integer.toString(length)),
+            PSQLState.DATA_ERROR, e);
+      }
 
       bytes.position(bytes.position() + length);
       return val;
@@ -448,7 +497,21 @@ final class ArrayDecoding {
     Object parseValue(int length, ByteBuffer bytes, BaseConnection connection) throws SQLException {
       final byte[] copy = new byte[length];
       bytes.get(copy);
-      return connection.getObject(typeName, null, copy);
+      try {
+        return connection.getObject(typeName, null, copy);
+      } catch (PSQLException e) {
+        // getObject reports a value its type class cannot read with
+        // SQLState 08006, which tells a connection pool that the
+        // connection is broken. An element that does not decode is
+        // malformed data, so it must fail with 22000.
+        if (PSQLState.CONNECTION_FAILURE.getState().equals(e.getSQLState())) {
+          throw new PSQLException(
+              GT.tr("Invalid binary array element of {0} bytes for type {1}",
+                  Integer.toString(length), typeName),
+              PSQLState.DATA_ERROR, e);
+        }
+        throw e;
+      }
     }
 
     /**
@@ -489,6 +552,118 @@ final class ArrayDecoding {
   }
 
   /**
+   * Maximum dimensions in a binary array value received from the server. PostgreSQL arrays have
+   * at most six dimensions ({@code MAXDIM}). Each dimension past the last multiplies the arrays
+   * {@code Array.newInstance} creates per element, so the driver rejects a higher count rather
+   * than allocate from it.
+   */
+  private static final int MAX_SERVER_DIMENSIONS = 6;
+
+  /**
+   * Maximum sub-arrays in a binary array value received from the server when one of its
+   * dimensions is zero. Such a value carries its lengths only in the dimension headers, so the
+   * received bytes cannot bound what the outer dimensions declare; this limit does.
+   */
+  private static final int MAX_SERVER_EMPTY_SUB_ARRAYS = 1000;
+
+  /**
+   * Reads and validates the dimension headers of a binary array value, so the caller can allocate
+   * from the returned lengths. A value received from the server is limited to
+   * {@value #MAX_SERVER_DIMENSIONS} dimensions, its element product must fit the received bytes
+   * at 4 bytes per element, and with a zero dimension it may declare at most
+   * {@value #MAX_SERVER_EMPTY_SUB_ARRAYS} sub-arrays. A driver-encoded value (from
+   * {@code createArrayOf}) is exempt from the dimension and sub-array limits, because the driver
+   * encoded it from a real Java array.
+   *
+   * @param bytes the binary array value
+   * @param driverEncoded whether the driver encoded the value itself
+   * @return the dimension lengths; empty for a zero-dimensional array
+   * @throws PSQLException with SQLState 22000 when the headers are malformed or exceed the limits
+   */
+  static int[] readBinaryArrayDimensions(byte[] bytes, boolean driverEncoded)
+      throws PSQLException {
+    if (bytes.length < 12) {
+      throw new PSQLException(
+          GT.tr("Invalid binary array header: received {0} bytes",
+              Integer.toString(bytes.length)),
+          PSQLState.DATA_ERROR);
+    }
+    final int dimensions = ByteConverter.int4(bytes, 0);
+    if (dimensions == 0) {
+      return new int[0];
+    }
+    if (dimensions < 0) {
+      throw new PSQLException(
+          GT.tr("Invalid binary array dimension count: {0}", Integer.toString(dimensions)),
+          PSQLState.DATA_ERROR);
+    }
+    // Java arrays support at most 255 dimensions.
+    final int maxDimensions = driverEncoded ? 255 : MAX_SERVER_DIMENSIONS;
+    if (dimensions > maxDimensions) {
+      throw new PSQLException(
+          GT.tr("Binary array has too many dimensions: {0}, maximum: {1}",
+              Integer.toString(dimensions), Integer.toString(maxDimensions)),
+          PSQLState.DATA_ERROR);
+    }
+    // Each dimension header occupies 8 bytes.
+    final int availableHeaders = (bytes.length - 12) / 8;
+    if (dimensions > availableHeaders) {
+      throw new PSQLException(
+          GT.tr("Binary array declares {0} dimensions, but the received bytes hold headers for {1}",
+              Integer.toString(dimensions), Integer.toString(availableHeaders)),
+          PSQLState.DATA_ERROR);
+    }
+    final int[] dimensionLengths = new int[dimensions];
+    boolean hasZeroDimension = false;
+    for (int i = 0; i < dimensions; i++) {
+      final int dimensionLength = ByteConverter.int4(bytes, 12 + 8 * i);
+      if (dimensionLength < 0) {
+        throw new PSQLException(
+            GT.tr("Invalid binary array dimension length: {0}", Integer.toString(dimensionLength)),
+            PSQLState.DATA_ERROR);
+      }
+      hasZeroDimension |= dimensionLength == 0;
+      dimensionLengths[i] = dimensionLength;
+    }
+    if (!hasZeroDimension) {
+      // Each element occupies at least 4 bytes for its length word, so the received bytes bound
+      // the element product. The product is tested after each multiplication, so it cannot
+      // overflow before it is tested.
+      final long maxElements = (bytes.length - 12 - 8L * dimensions) / 4L;
+      long totalElements = 1;
+      for (int dimensionLength : dimensionLengths) {
+        totalElements *= dimensionLength;
+        if (totalElements > maxElements) {
+          throw new PSQLException(
+              GT.tr("Binary array declares at least {0} elements, but the received bytes hold at most {1}",
+                  Long.toString(totalElements), Long.toString(maxElements)),
+              PSQLState.DATA_ERROR);
+        }
+      }
+    } else if (!driverEncoded) {
+      // Limiting the element product is not enough here: in {10000, 1, 1, 1, 1, 0} the product
+      // of the lengths before the zero is 10000, but the dimensions declare 50000 sub-arrays.
+      // The sub-array total is tested after each addition, so it cannot overflow.
+      long subArrays = 0;
+      long running = 1;
+      for (int dimensionLength : dimensionLengths) {
+        if (dimensionLength == 0) {
+          break;
+        }
+        running *= dimensionLength;
+        subArrays += running;
+        if (subArrays > MAX_SERVER_EMPTY_SUB_ARRAYS) {
+          throw new PSQLException(
+              GT.tr("Binary array without elements declares more than {0} sub-arrays",
+                  Integer.toString(MAX_SERVER_EMPTY_SUB_ARRAYS)),
+              PSQLState.DATA_ERROR);
+        }
+      }
+    }
+    return dimensionLengths;
+  }
+
+  /**
    * Reads binary representation of array into object model.
    *
    * @param index
@@ -504,15 +679,19 @@ final class ArrayDecoding {
    * @throws SQLException
    *           For failures encountered during parsing.
    */
-  @SuppressWarnings("unchecked")
   public static Object readBinaryArray(int index, int count, byte[] bytes, BaseConnection connection)
       throws SQLException {
-    final ByteBuffer buffer = ByteBuffer.wrap(bytes);
-    buffer.order(ByteOrder.BIG_ENDIAN);
-    final int dimensions = buffer.getInt();
-    @SuppressWarnings("unused")
-    final boolean hasNulls = buffer.getInt() != 0;
-    final int elementOid = buffer.getInt();
+    return readBinaryArray(index, count, bytes, connection, false);
+  }
+
+  @SuppressWarnings("unchecked")
+  static Object readBinaryArray(int index, int count, byte[] bytes, BaseConnection connection,
+      boolean driverEncoded) throws SQLException {
+    // The header is validated before the decoder lookup, so a malformed
+    // value fails with SQLState 22000 even for an element type without
+    // a binary decoder.
+    final int[] dimensionLengths = readBinaryArrayDimensions(bytes, driverEncoded);
+    final int elementOid = ByteConverter.int4(bytes, 8);
 
     @SuppressWarnings("rawtypes")
     final ArrayDecoder decoder = getDecoder(elementOid, connection);
@@ -521,28 +700,25 @@ final class ArrayDecoding {
       throw Driver.notImplemented(PgArray.class, "readBinaryArray(data,oid)");
     }
 
-    if (dimensions == 0) {
+    if (dimensionLengths.length == 0) {
       return decoder.createArray(0);
     }
+
+    final ByteBuffer buffer = ByteBuffer.wrap(bytes);
+    buffer.order(ByteOrder.BIG_ENDIAN);
+    buffer.position(12 + 8 * dimensionLengths.length);
 
     final int adjustedSkipIndex = index > 0 ? index - 1 : 0;
 
     // optimize for single dimension array
-    if (dimensions == 1) {
-      int length = buffer.getInt();
-      buffer.position(buffer.position() + 4);
+    if (dimensionLengths.length == 1) {
+      int length = dimensionLengths[0];
       if (count > 0) {
         length = Math.min(length, count);
       }
       final Object array = decoder.createArray(length);
       decoder.populateFromBinary(array, adjustedSkipIndex, length, buffer, connection);
       return array;
-    }
-
-    final int[] dimensionLengths = new int[dimensions];
-    for (int i = 0; i < dimensions; i++) {
-      dimensionLengths[i] = buffer.getInt();
-      buffer.position(buffer.position() + 4);
     }
 
     if (count > 0) {
@@ -564,6 +740,13 @@ final class ArrayDecoding {
   private static <A extends @NonNull Object> void storeValues(A[] array, ArrayDecoder<A> decoder, ByteBuffer bytes,
       int skip, int[] dimensionLengths, int dim, BaseConnection connection) throws SQLException {
     assert dim <= dimensionLengths.length - 2;
+
+    if (skip > 0 && array.length == 0) {
+      throw new PSQLException(
+          GT.tr("The array index is out of range: {0}, number of elements: {1}.",
+              Integer.toString(skip + 1), "0"),
+          PSQLState.DATA_ERROR);
+    }
 
     for (int i = 0; i < skip; i++) {
       if (dim == dimensionLengths.length - 2) {
