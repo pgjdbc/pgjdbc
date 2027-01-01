@@ -194,7 +194,7 @@ class PgPreparedStatement extends PgStatement implements PreparedStatement {
           flags |= QueryExecutor.QUERY_EXECUTE_AS_SIMPLE;
         }
 
-        execute(preparedQuery, preparedParameters, flags);
+        execute(getQueryToExecute(), preparedParameters, flags);
 
         checkClosed();
         return result != null && result.getResultSet() != null;
@@ -204,10 +204,20 @@ class PgPreparedStatement extends PgStatement implements PreparedStatement {
     }
   }
 
+  /**
+   * Returns the query the statement executes, describes, and adds to a batch for the current
+   * parameters.
+   *
+   * @return {@link #preparedQuery} or another form of it that takes the same parameters
+   */
+  protected CachedQuery getQueryToExecute() {
+    return preparedQuery;
+  }
+
   @Override
   protected boolean isOneShotQuery(@Nullable CachedQuery cachedQuery) {
     if (cachedQuery == null) {
-      cachedQuery = preparedQuery;
+      cachedQuery = getQueryToExecute();
     }
     return super.isOneShotQuery(cachedQuery);
   }
@@ -1112,7 +1122,7 @@ class PgPreparedStatement extends PgStatement implements PreparedStatement {
 
     List<Query> batchStatements = this.batchStatements;
     if (batchStatements == null || batchStatements.isEmpty()) {
-      return preparedQuery.query.toString(preparedParameters);
+      return getQueryToExecute().query.toString(preparedParameters);
     }
     List<@Nullable ParameterList> batchParameters = this.batchParameters;
     StringJoiner sj = new StringJoiner(";\n");
@@ -1167,7 +1177,7 @@ class PgPreparedStatement extends PgStatement implements PreparedStatement {
   @Override
   public boolean isUseServerPrepare() {
     return preparedQuery != null && mPrepareThreshold != 0
-        && preparedQuery.getExecuteCount() + 1 >= mPrepareThreshold;
+        && getQueryToExecute().getExecuteCount() + 1 >= mPrepareThreshold;
   }
 
   @Override
@@ -1192,7 +1202,7 @@ class PgPreparedStatement extends PgStatement implements PreparedStatement {
     }
     // we need to create copies of our parameters, otherwise the values can be changed
     batchParameters.add(preparedParameters.copy());
-    Query query = preparedQuery.query;
+    Query query = getQueryToExecute().query;
     if (!(query instanceof BatchedQuery) || batchStatements.isEmpty()) {
       batchStatements.add(query);
     }
@@ -1215,7 +1225,7 @@ class PgPreparedStatement extends PgStatement implements PreparedStatement {
         flags |= QueryExecutor.QUERY_ONESHOT;
       }
       StatementResultHandler handler = new StatementResultHandler();
-      connection.getQueryExecutor().execute(preparedQuery.query, preparedParameters, handler, 0, 0,
+      connection.getQueryExecutor().execute(getQueryToExecute().query, preparedParameters, handler, 0, 0,
           flags);
       ResultWrapper wrapper = handler.getResults();
       if (wrapper != null) {
@@ -1784,7 +1794,7 @@ class PgPreparedStatement extends PgStatement implements PreparedStatement {
         // Technically speaking, it might cause to create a server-prepared statement
         // just for 2 executions even for prepareThreshold=5. That however should be
         // acceptable since prepareThreshold is a optimization kind of parameter.
-        this.preparedQuery.increaseExecuteCount(mPrepareThreshold);
+        getQueryToExecute().increaseExecuteCount(mPrepareThreshold);
       }
       return super.executeBatch();
     } finally {
@@ -1808,7 +1818,7 @@ class PgPreparedStatement extends PgStatement implements PreparedStatement {
     int flags = QueryExecutor.QUERY_ONESHOT | QueryExecutor.QUERY_DESCRIBE_ONLY
         | QueryExecutor.QUERY_SUPPRESS_BEGIN;
     ResultHandler handler = new DiscardResultHandler();
-    connection.getQueryExecutor().execute(preparedQuery.query, preparedParameters, handler, 0, 0,
+    connection.getQueryExecutor().execute(getQueryToExecute().query, preparedParameters, handler, 0, 0,
         flags);
 
     int[] oids = preparedParameters.getTypeOIDs();

@@ -245,6 +245,11 @@ public class PgConnection implements BaseConnection {
     return queryExecutor.borrowCallableQuery(sql);
   }
 
+  final CachedQuery borrowMultipleOutParameterQuery(CachedQuery callableQuery)
+      throws SQLException {
+    return queryExecutor.borrowMultipleOutParameterQuery(callableQuery);
+  }
+
   private CachedQuery borrowReturningQuery(String sql, String @Nullable [] columnNames)
       throws SQLException {
     return queryExecutor.borrowReturningQuery(sql, columnNames);
