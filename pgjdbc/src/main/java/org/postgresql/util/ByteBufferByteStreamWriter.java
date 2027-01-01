@@ -46,7 +46,8 @@ public class ByteBufferByteStreamWriter implements ByteStreamWriter {
     // this _does_ involve some copying to a temporary buffer, but that's unavoidable
     // as OutputStream itself only accepts single bytes or heap allocated byte arrays
     try (WritableByteChannel c = Channels.newChannel(target.getOutputStream())) {
-      c.write(buf);
+      // write() advances the position, and the next writeTo has to start from the original one
+      c.write(buf.duplicate());
     }
   }
 }

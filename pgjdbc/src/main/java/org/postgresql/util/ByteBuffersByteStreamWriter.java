@@ -63,7 +63,8 @@ class ByteBuffersByteStreamWriter implements ByteStreamWriter {
         if (buffer.hasArray()) {
           os.write(buffer.array(), buffer.arrayOffset() + buffer.position(), buffer.remaining());
         } else {
-          c.write(buffer);
+          // write() advances the position, and the next writeTo has to start from the original one
+          c.write(buffer.duplicate());
         }
       }
     }
