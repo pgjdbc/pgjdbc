@@ -5,6 +5,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Fixed
+* fix: retrying a failed large object stream write after a rollback to a savepoint now writes at the original offset. Previously the stream could leave a gap or overwrite later bytes. [Issue #4549](https://github.com/pgjdbc/pgjdbc/issues/4549)
 * fix: with GSS encryption, `GSSInputStream.available()` now returns the number of decrypted bytes that have not been read yet. Before, it always returned 0. `PGConnection.getNotifications()` and reads during a non-blocking `COPY` now see those bytes at once [PR #4383](https://github.com/pgjdbc/pgjdbc/pull/4383)
 * fix: a JDBC escape whose keyword is followed by a tab, newline, carriage return, or form feed (`\f`) instead of a space is now processed. This applies to `{d ...}`, `{t ...}`, `{ts ...}`, `{fn ...}`, `{oj ...}`, and `{escape ...}`. `{d\t'1999-01-09'}` was passed through untouched, and the query failed with `ERROR: syntax error at or near "{"` [PR #4392](https://github.com/pgjdbc/pgjdbc/pull/4392)
 * fix: `PGStream.skip` no longer loops forever when the connection ends while the driver is discarding bytes, and no longer mistakes a stream that skips zero bytes for one that has ended. `InputStream.skip` may return zero with more data still coming, which a stream supplied through the `socketFactory` property is free to do; the driver now reads a byte in that case and treats only `-1` as the end [PR #4358](https://github.com/pgjdbc/pgjdbc/pull/4358)

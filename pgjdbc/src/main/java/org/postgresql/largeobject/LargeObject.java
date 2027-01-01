@@ -69,6 +69,9 @@ public class LargeObject
   private final int mode; // read/write mode of this object
   private final int fd; // the descriptor of the open large object
 
+  // An output stream shares this descriptor with direct reads, writes, and seeks.
+  private long positionChangeCount;
+
   private @Nullable BlobOutputStream os; // The current output stream
 
   private boolean closed; // true when we are closed
@@ -222,6 +225,7 @@ public class LargeObject
     FastpathArg[] args = new FastpathArg[2];
     args[0] = new FastpathArg(fd);
     args[1] = new FastpathArg(len);
+    positionChangeCount++;
     byte[] bytes = fp.getData("loread", args);
     if (bytes == null) {
       return EMPTY_BYTE_ARRAY;
@@ -260,6 +264,7 @@ public class LargeObject
     FastpathArg[] args = new FastpathArg[2];
     args[0] = new FastpathArg(fd);
     args[1] = new FastpathArg(buf);
+    positionChangeCount++;
     fp.fastpath("lowrite", args);
   }
 
@@ -276,6 +281,7 @@ public class LargeObject
     FastpathArg[] args = new FastpathArg[2];
     args[0] = new FastpathArg(fd);
     args[1] = new FastpathArg(buf, off, len);
+    positionChangeCount++;
     fp.fastpath("lowrite", args);
   }
 
@@ -290,6 +296,7 @@ public class LargeObject
     FastpathArg[] args = new FastpathArg[2];
     args[0] = new FastpathArg(fd);
     args[1] = FastpathArg.of(writer);
+    positionChangeCount++;
     fp.fastpath("lowrite", args);
   }
 
@@ -309,6 +316,7 @@ public class LargeObject
     args[0] = new FastpathArg(fd);
     args[1] = new FastpathArg(pos);
     args[2] = new FastpathArg(ref);
+    positionChangeCount++;
     fp.fastpath("lo_lseek", args);
   }
 
@@ -325,6 +333,7 @@ public class LargeObject
     args[0] = new FastpathArg(fd);
     args[1] = new FastpathArg(pos);
     args[2] = new FastpathArg(ref);
+    positionChangeCount++;
     fp.fastpath("lo_lseek64", args);
   }
 
@@ -362,6 +371,10 @@ public class LargeObject
     FastpathArg[] args = new FastpathArg[1];
     args[0] = new FastpathArg(fd);
     return fp.getLong("lo_tell64", args);
+  }
+
+  long getPositionChangeCount() {
+    return positionChangeCount;
   }
 
   /**
