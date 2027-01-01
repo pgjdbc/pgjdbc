@@ -47,7 +47,7 @@ public class QueryExecutorCloseAction implements Closeable {
     }
     try {
       LOGGER.log(Level.FINEST, " FE=> close socket");
-      pgStream.getSocket().close();
+      PGStream.closeImmediately(pgStream.getSocket());
     } catch (IOException e) {
       // ignore
     }
@@ -64,7 +64,7 @@ public class QueryExecutorCloseAction implements Closeable {
     if (pgStream.isBroken()) {
       // Nothing may be written to a broken stream, and the close in setBroken may have
       // failed, so release the descriptor here.
-      pgStream.getSocket().close();
+      PGStream.closeImmediately(pgStream.getSocket());
       return;
     }
     sendCloseMessage(pgStream);
