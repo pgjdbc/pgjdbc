@@ -65,6 +65,19 @@ public interface Query {
   String getNativeSql();
 
   /**
+   * Returns the name of the server-side prepared statement that currently backs this query, or
+   * null when there is none. The name is the one the driver sent in the Parse message, so SQL
+   * running on the same connection can reference the statement, for example in
+   * {@code EXPLAIN EXECUTE}.
+   *
+   * @return the server-side statement name, or null when the query is not prepared as a named
+   *         statement
+   */
+  default @Nullable String getPreparedStatementName() {
+    return null;
+  }
+
+  /**
    * Returns properties of the query (sql keyword, and some other parsing info).
    * @return returns properties of the query (sql keyword, and some other parsing info) or null if not applicable
    */

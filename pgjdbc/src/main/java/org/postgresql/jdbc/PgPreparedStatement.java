@@ -10,14 +10,21 @@ import static org.postgresql.util.internal.Nullness.castNonNull;
 import org.postgresql.Driver;
 import org.postgresql.core.BaseConnection;
 import org.postgresql.core.CachedQuery;
+import org.postgresql.core.Encoding;
+import org.postgresql.core.Field;
 import org.postgresql.core.Oid;
 import org.postgresql.core.ParameterList;
 import org.postgresql.core.Query;
 import org.postgresql.core.QueryExecutor;
+import org.postgresql.core.ResultCursor;
 import org.postgresql.core.ResultHandler;
+import org.postgresql.core.ResultHandlerBase;
 import org.postgresql.core.ServerVersion;
+import org.postgresql.core.Tuple;
 import org.postgresql.core.TypeInfo;
+import org.postgresql.core.Utils;
 import org.postgresql.core.v3.BatchedQuery;
+import org.postgresql.core.v3.SqlSerializationContext;
 import org.postgresql.largeobject.LargeObject;
 import org.postgresql.largeobject.LargeObjectManager;
 import org.postgresql.util.ByteConverter;
@@ -65,6 +72,7 @@ import java.sql.RowId;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.sql.SQLType;
+import java.sql.SQLWarning;
 import java.sql.SQLXML;
 import java.sql.Time;
 import java.sql.Timestamp;
@@ -1873,5 +1881,136 @@ class PgPreparedStatement extends PgStatement implements PreparedStatement {
     }
     this.batchStatements = newBatchStatements;
     this.batchParameters = newBatchParameters;
+  }
+
+  @Override
+  public String explainGenericPlan() throws SQLException {
+    checkClosed();
+    if (!connection.haveMinimumServerVersion(ServerVersion.v16)) {
+      throw new PSQLException(
+          GT.tr("EXPLAIN (GENERIC_PLAN) requires PostgreSQL 16 or later."),
+          PSQLState.NOT_IMPLEMENTED);
+    }
+    return executePlanProbe("EXPLAIN (GENERIC_PLAN) " + explainableQuery().getNativeSql());
+  }
+
+  @Override
+  public String explainCurrentPlan() throws SQLException {
+    checkClosed();
+    Query query = explainableQuery();
+    SqlSerializationContext context =
+        SqlSerializationContext.of(connection.getStandardConformingStrings(), true);
+    String statementName = query.getPreparedStatementName();
+    if (statementName == null) {
+      // The server is still building custom plans for this statement, so an
+      // EXPLAIN over the values written as literals shows the same kind of plan
+      // the next execution gets.
+      return executePlanProbe(
+          "EXPLAIN " + query.toString(renderableParameters(context), context));
+    }
+    // EXPLAIN EXECUTE reads the server's plan cache entry for this statement,
+    // so it shows the choice between the custom and the generic plan that the
+    // next execution would make. The server counts it as one use of the plan.
+    StringBuilder sql = new StringBuilder("EXPLAIN EXECUTE ");
+    Utils.escapeIdentifier(sql, statementName);
+    ParameterList parameters = renderableParameters(context);
+    int parameterCount = parameters.getParameterCount();
+    if (parameterCount > 0) {
+      sql.append('(');
+      for (int i = 1; i <= parameterCount; i++) {
+        if (i > 1) {
+          sql.append(", ");
+        }
+        sql.append(parameters.toString(i, context));
+      }
+      sql.append(')');
+    }
+    return executePlanProbe(sql.toString());
+  }
+
+  /**
+   * Returns the query when it is a single statement, which is the only form EXPLAIN accepts.
+   */
+  private Query explainableQuery() throws SQLException {
+    Query query = preparedQuery.query;
+    if (query.getSubqueries() != null) {
+      throw new PSQLException(
+          GT.tr("EXPLAIN describes a single statement, and this SQL holds more than one."),
+          PSQLState.NOT_IMPLEMENTED);
+    }
+    return query;
+  }
+
+  /**
+   * Returns the parameters once each one can be written as a literal, so a plan probe never
+   * sends invalid SQL and never consumes a value the next execution still needs.
+   */
+  private ParameterList renderableParameters(SqlSerializationContext context) throws SQLException {
+    for (int i = 1; i <= preparedParameters.getParameterCount(); i++) {
+      // toString answers a bare "?" for a value it cannot write again: an unset
+      // parameter, or one set from a stream that can be read only once.
+      if ("?".equals(preparedParameters.toString(i, context))) {
+        throw new PSQLException(
+            GT.tr("Parameter {0} is unset or cannot be written as a literal.", i),
+            PSQLState.INVALID_PARAMETER_VALUE);
+      }
+    }
+    return preparedParameters;
+  }
+
+  /**
+   * Runs one EXPLAIN as a single simple-protocol query and returns its rows as one string.
+   */
+  private String executePlanProbe(String sql) throws SQLException {
+    QueryExecutor executor = connection.getQueryExecutor();
+    Query probe = executor.createSimpleQuery(sql);
+    PlanProbeHandler handler = new PlanProbeHandler();
+    try {
+      // QUERY_EXECUTE_AS_SIMPLE sends one Q message, so a $n placeholder in the
+      // probe reaches the server unresolved instead of demanding a Bind value.
+      executor.execute(probe, null, handler, 0, 0,
+          QueryExecutor.QUERY_ONESHOT | QueryExecutor.QUERY_SUPPRESS_BEGIN
+              | QueryExecutor.QUERY_EXECUTE_AS_SIMPLE);
+    } finally {
+      probe.close();
+    }
+    StringBuilder plan = new StringBuilder();
+    Encoding encoding = connection.getEncoding();
+    try {
+      for (Tuple row : handler.rows()) {
+        if (plan.length() > 0) {
+          plan.append('\n');
+        }
+        byte[] line = row.get(0);
+        if (line != null) {
+          plan.append(encoding.decode(line));
+        }
+      }
+    } catch (IOException e) {
+      throw new PSQLException(
+          GT.tr(
+              "Invalid character data was found.  This is most likely caused by stored data containing characters that are invalid for the character set the database was created in.  The most common example of this is storing 8bit data in a SQL_ASCII database."),
+          PSQLState.DATA_ERROR, e);
+    }
+    return plan.toString();
+  }
+
+  private static class PlanProbeHandler extends ResultHandlerBase {
+    private final List<Tuple> rows = new ArrayList<>();
+
+    List<Tuple> rows() {
+      return rows;
+    }
+
+    @Override
+    public void handleResultRows(Query fromQuery, Field[] fields, List<Tuple> tuples,
+        @Nullable ResultCursor cursor) {
+      rows.addAll(tuples);
+    }
+
+    @Override
+    public void handleWarning(SQLWarning warning) {
+      // A plan probe has no statement to hand a warning to, so drop it.
+    }
   }
 }
