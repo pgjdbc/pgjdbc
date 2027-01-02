@@ -86,7 +86,7 @@ buildParameters {
     // Note: it does not work in tr_TR locale due to https://github.com/gradlex-org/build-parameters/issues/87
     string("includeTestTags") {
         defaultValue.set("")
-        description.set("Lists tags to include in test execution. For instance -PincludeTestTags=!org.postgresql.test.SlowTests, or or -PincludeTestTags=!replication")
+        description.set("Lists tags to include in test execution: arrays, replication, or xa. For instance -PincludeTestTags=!replication")
     }
     bool("release") {
         defaultValue.set(false)

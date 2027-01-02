@@ -159,15 +159,6 @@ matrix.addAxis({
 });
 
 matrix.addAxis({
-  name: 'slow_tests',
-  title: x => (x.value === 'yes' ? '' : 'no_') + 'slow_tests',
-  values: [
-    {value: 'yes', weight: 1},
-    {value: 'no', weight: 10},
-  ]
-});
-
-matrix.addAxis({
   name: 'scram',
   title: x => (x.value === 'yes' ? '' : 'no_') + 'scram',
   values: [
@@ -322,7 +313,7 @@ function lessThan(minVersion) {
 matrix.setNamePattern([
     'java_version', 'java_distribution', 'pg_version', 'query_mode', 'scram', 'ssl', 'hash', 'os',
     'server_tz', 'tz', 'locale',
-    'gss', 'replication', 'slow_tests',
+    'gss', 'replication',
     'adaptive_fetch', 'rewrite_batch_inserts', 'query_timeout', 'socket_timeout',
     'login_timeout', 'connect_timeout',
     'autosave', 'cleanupSavepoints', 'cpu_count', 'assertions', 'standard_conforming_strings'
@@ -382,9 +373,9 @@ const include = matrix.generateRows(Number(process.env.MATRIX_JOBS || 6), {
         query_mode: {value: 'extended'},
         ssl: {value: 'yes'}, scram: {value: 'yes'},
         xa: {value: 'yes'}, replication: {value: 'yes'},
-        // slow tests add ~0 coverage but cost runtime; GSS exercises the driver's encryption
-        // paths and the krb5 setup runs anyway on this Linux job, so keep it on.
-        slow_tests: {value: 'no'}, gss: {value: 'yes'},
+        // GSS exercises the driver's encryption paths and the krb5 setup runs anyway on
+        // this Linux job, so keep it on.
+        gss: {value: 'yes'},
       },
       tag: row => { row.collectCoverage = true; },
     },
@@ -473,7 +464,6 @@ include.forEach(v => {
   }
   v.non_ea_java_version = v.java_version === eaJava ? '' : v.java_version;
   v.replication = v.replication.value;
-  v.slow_tests = v.slow_tests.value;
   v.xa = v.xa.value;
   v.gss = v.gss.value;
   v.ssl = v.ssl.value;
@@ -485,21 +475,21 @@ include.forEach(v => {
   v.cleanupSavepoints = v.cleanupSavepoints.value;
   v.standard_conforming_strings = v.standard_conforming_strings.value;
 
-  let includeTestTags = [];
+  // The expression excludes the tags an axis turns off, so a tag this code never names
+  // still runs. Listing tags to include instead skips every tag the list omits, which is
+  // how every job came to skip @Arrays.
   // See https://junit.org/junit5/docs/current/user-guide/#running-tests-tag-expressions
-  includeTestTags.push('none()'); // untagged tests
+  let excludeTestTags = [];
 
-  if (v.replication === 'yes') {
-      includeTestTags.push('replication');
+  if (v.replication === 'no') {
+      excludeTestTags.push('!replication');
   }
-  if (v.slow_tests === 'yes') {
-      includeTestTags.push('org.postgresql.test.SlowTests');
-  }
-  if (v.xa === 'yes') {
-      includeTestTags.push('xa');
+  if (v.xa === 'no') {
+      excludeTestTags.push('!xa');
   }
 
-  v.includeTestTags = includeTestTags.join(' | ');
+  // With both axes on the expression is empty, and the build then runs every test.
+  v.includeTestTags = excludeTestTags.join(' & ');
 
   if (v.hash.value === 'same') {
     // "same hashcode" causes issue for javac, and kotlinc,
