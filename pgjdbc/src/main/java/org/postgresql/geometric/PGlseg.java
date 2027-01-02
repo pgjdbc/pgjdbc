@@ -63,7 +63,7 @@ public class PGlseg extends PGobject implements Serializable, Cloneable {
 
   /**
    * @param s Definition of the line segment in PostgreSQL's syntax
-   * @throws SQLException on conversion failure
+   * @throws SQLException on conversion failure; the line segment keeps its previous value
    */
   @Override
   public void setValue(@Nullable String s) throws SQLException {
@@ -77,12 +77,16 @@ public class PGlseg extends PGobject implements Serializable, Cloneable {
           PSQLState.DATA_TYPE_MISMATCH);
     }
 
+    // Parse both points first, so that a failure leaves the fields unchanged
+    PGpoint p1 = new PGpoint(t.getToken(0));
+    PGpoint p2 = new PGpoint(t.getToken(1));
+
     PGpoint[] point = this.point;
     if (point == null) {
       this.point = point = new PGpoint[2];
     }
-    point[0] = new PGpoint(t.getToken(0));
-    point[1] = new PGpoint(t.getToken(1));
+    point[0] = p1;
+    point[1] = p2;
   }
 
   /**
