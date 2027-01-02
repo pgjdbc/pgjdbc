@@ -4,6 +4,9 @@ Notable changes since version 42.0.0, read the complete [History of Changes](htt
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
+### Added
+* feat: add the `raiseExceptionOnSilentRollback` connection property, default `false`. With `true`, `Connection.commit()` throws `PSQLException` with SQLState `25P02` and the message `The server rolled back the transaction instead of committing it, because an earlier statement in the transaction failed.` when the transaction had failed and the server rolled it back. The first error of the transaction is the cause. With the default, `commit()` of a failed transaction returns normally and none of its changes are saved, as before. `setAutoCommit(true)` throws the same exception and leaves auto-commit off, as it does when `COMMIT` fails. A `COMMIT` executed as a SQL statement is not checked [Issue #4494](https://github.com/pgjdbc/pgjdbc/issues/4494)
+
 ### Fixed
 * fix: with GSS encryption, `GSSInputStream.available()` now returns the number of decrypted bytes that have not been read yet. Before, it always returned 0. `PGConnection.getNotifications()` and reads during a non-blocking `COPY` now see those bytes at once [PR #4383](https://github.com/pgjdbc/pgjdbc/pull/4383)
 * fix: a JDBC escape whose keyword is followed by a tab, newline, carriage return, or form feed (`\f`) instead of a space is now processed. This applies to `{d ...}`, `{t ...}`, `{ts ...}`, `{fn ...}`, `{oj ...}`, and `{escape ...}`. `{d\t'1999-01-09'}` was passed through untouched, and the query failed with `ERROR: syntax error at or near "{"` [PR #4392](https://github.com/pgjdbc/pgjdbc/pull/4392)
