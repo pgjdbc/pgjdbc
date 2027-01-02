@@ -13,7 +13,6 @@ import org.postgresql.core.ParameterList;
 import org.postgresql.core.Query;
 import org.postgresql.core.v3.BatchedQuery;
 import org.postgresql.test.TestUtil;
-import org.postgresql.test.annotations.tags.Slow;
 import org.postgresql.test.jdbc2.BaseTest4;
 import org.postgresql.test.jdbc2.BatchExecuteTest;
 
@@ -346,12 +345,10 @@ public class DeepBatchedInsertStatementTest extends BaseTest4 {
 
   /**
    * Batching around the largest supported block (2^15 rows for a one-column row) must split the
-   * rewrite at that boundary and still insert every row exactly once. Tagged {@link Slow} because
-   * each case inserts tens of thousands of rows.
+   * rewrite at that boundary and still insert every row exactly once.
    */
   @ParameterizedTest
   @ValueSource(ints = {32767, 32768, 32769})
-  @Slow
   public void testLargeSingleColumnBatchAroundMaxBlockSize(int rows) throws SQLException {
     try (PreparedStatement pstmt = con.prepareStatement("INSERT INTO testsinglecol VALUES (?)")) {
       for (int i = 0; i < rows; i++) {
